@@ -35,15 +35,30 @@ final class BorderOverlay {
 
     var isVisible: Bool { window.isVisible }
 
-    /// `frame` is the overlay's own frame in screen coordinates (bottom-left origin); the border is drawn just inside it.
+    /// `frame` is the overlay's own frame in screen coordinates (bottom-left origin); the border is drawn just inside it, its
+    /// outer edge on a window's corner.
     func show(frame: CGRect) {
-        if window.frame != frame { window.setFrame(frame, display: true) }
-        if !window.isVisible { window.orderFrontRegardless() }
+        place(frame, outside: false)
     }
 
-    /// The border drawn just outside `frame` (screen coordinates).
+    /// The border drawn just outside `frame` (screen coordinates), its inner edge on the window's corner.
     func show(around frame: CGRect) {
-        show(frame: Self.outset(frame, width: width))
+        place(frame, outside: true)
+    }
+
+    /// The overlay's frame and the stroke's corner radius for a border on `frame`'s edge, inside it or just outside it.
+    static func placement(_ frame: CGRect, width: CGFloat, outside: Bool) -> (frame: CGRect, cornerRadius: CGFloat) {
+        (outside ? outset(frame, width: width) : frame, cornerRadius(width: width, outside: outside))
+    }
+
+    private func place(_ frame: CGRect, outside: Bool) {
+        if view.outside != outside {
+            view.outside = outside
+            view.needsDisplay = true
+        }
+        let placement = Self.placement(frame, width: width, outside: outside)
+        if window.frame != placement.frame { window.setFrame(placement.frame, display: true) }
+        if !window.isVisible { window.orderFrontRegardless() }
     }
 
     static func outset(_ frame: CGRect, width: CGFloat) -> CGRect {
@@ -59,13 +74,28 @@ final class BorderOverlay {
         CGRect(x: bounds.minX, y: primaryHeight - bounds.maxY, width: bounds.width, height: bounds.height)
     }
 
-    private final class BorderView: NSView {
+    /// A window's corner radius in points. No API reads another app's; on macOS 27.2.1 AppKit gives a titled window this
+    /// corner with or without a toolbar. Windows with other corners are not matched.
+    static let windowCornerRadius: CGFloat = 16
+
+    /// The radius of the stroke's center for a border `width` points wide whose inner edge (`outside`, the focus border) or
+    /// outer edge (the outline) lies on the window's corner.
+    static func cornerRadius(width: CGFloat, outside: Bool) -> CGFloat {
+        outside ? windowCornerRadius + width / 2 : max(0, windowCornerRadius - width / 2)
+    }
+
+    final class BorderView: NSView {
         var width: CGFloat = 3
         var color: NSColor = .systemBlue
+        /// Whether the border lies just outside the window's edge (the focus border) or on it, inside the frame (the outline).
+        var outside = false
+        /// The stroke's center follows a rounded rectangle half the width inside the view's bounds, with this radius, taken
+        /// from the current width so a width change alone redraws on the window's corner.
+        var cornerRadius: CGFloat { BorderOverlay.cornerRadius(width: width, outside: outside) }
 
         override func draw(_ dirtyRect: NSRect) {
             let rect = bounds.insetBy(dx: width / 2, dy: width / 2)
-            let path = NSBezierPath(roundedRect: rect, xRadius: width * 2, yRadius: width * 2)
+            let path = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
             path.lineWidth = width
             color.setStroke()
             path.stroke()

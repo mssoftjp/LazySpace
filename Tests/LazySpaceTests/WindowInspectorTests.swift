@@ -820,6 +820,79 @@ final class WindowListOutlineTests: XCTestCase {
         XCTAssertEqual(BorderOverlay.outset(window, width: 3), CGRect(x: 97, y: 647, width: 406, height: 306))
         XCTAssertEqual(WindowHighlight.overlayFrame(window), window)
     }
+
+    /// Both borders follow a window's 16-point corner: the stroke's center runs half its width inside it for the outline and
+    /// outside it for the focus border, so the outline's outer edge and the focus border's inner edge lie on the corner.
+    func testTheBordersCornerFollowsTheWindowsCorner() {
+        XCTAssertEqual(BorderOverlay.windowCornerRadius, 16)
+        XCTAssertEqual(BorderOverlay.cornerRadius(width: 3, outside: false), 14.5)
+        XCTAssertEqual(BorderOverlay.cornerRadius(width: 3, outside: true), 17.5)
+        XCTAssertEqual(BorderOverlay.cornerRadius(width: 1, outside: false), 15.5)
+        XCTAssertEqual(BorderOverlay.cornerRadius(width: 12, outside: true), 22)
+        let window = CGRect(x: 100, y: 650, width: 400, height: 300)
+        let around = BorderOverlay.placement(window, width: 3, outside: true)
+        XCTAssertEqual(around.frame, CGRect(x: 97, y: 647, width: 406, height: 306))
+        XCTAssertEqual(around.cornerRadius, 17.5)
+        let on = BorderOverlay.placement(window, width: 3, outside: false)
+        XCTAssertEqual(on.frame, window)
+        XCTAssertEqual(on.cornerRadius, 14.5)
+    }
+
+    /// The view takes its radius from its current width, so a width changed while the border is shown (a configuration
+    /// reload, with the window not moving) redraws on the window's corner.
+    func testTheBorderViewTakesItsRadiusFromItsCurrentWidth() {
+        let view = BorderOverlay.BorderView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        view.outside = true
+        view.width = 3
+        XCTAssertEqual(view.cornerRadius, 17.5)
+        view.width = 12
+        XCTAssertEqual(view.cornerRadius, 22)
+        view.outside = false
+        view.width = 3
+        XCTAssertEqual(view.cornerRadius, 14.5)
+    }
+
+    private func drawn(width: CGFloat, outside: Bool, size: CGSize) throws -> NSBitmapImageRep {
+        let view = BorderOverlay.BorderView(frame: NSRect(origin: .zero, size: size))
+        view.width = width
+        view.outside = outside
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    /// Whether the point at the center of (x, y), counted in points from the top left, is painted, at the bitmap's scale.
+    private func painted(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> Bool {
+        let scale = CGFloat(rep.pixelsWide) / rep.size.width
+        let pixel = (x: Int((CGFloat(x) + 0.5) * scale), y: Int((CGFloat(y) + 0.5) * scale))
+        return (rep.colorAt(x: pixel.x, y: pixel.y)?.alphaComponent ?? 0) > 0.5
+    }
+
+    /// The outline, on a 200 × 120 window: nothing pokes out past the window's corner, and the line runs along the corner's arc.
+    func testTheOutlineStaysWithinTheWindowsCorner() throws {
+        let rep = try drawn(width: 3, outside: false, size: CGSize(width: 200, height: 120))
+        XCTAssertTrue(painted(rep, 100, 1), "the edge between the corners")
+        XCTAssertTrue(painted(rep, 1, 60))
+        for (x, y) in [(2, 2), (197, 2), (2, 117), (197, 117)] {
+            XCTAssertFalse(painted(rep, x, y), "outside the window's corner at \(x), \(y)")
+        }
+        for (x, y) in [(5, 5), (194, 5), (5, 114), (194, 114)] {
+            XCTAssertTrue(painted(rep, x, y), "on the corner's arc at \(x), \(y)")
+        }
+    }
+
+    /// The focus border, around a 200 × 120 window (overlay 206 × 126): the corner of the gap between the window's rounded
+    /// corner and a square corner is covered, and the window's own corner is not.
+    func testTheFocusBorderHugsTheWindowsCorner() throws {
+        let rep = try drawn(width: 3, outside: true, size: CGSize(width: 206, height: 126))
+        XCTAssertTrue(painted(rep, 103, 1), "the edge between the corners")
+        for (x, y) in [(6, 6), (199, 6), (6, 119), (199, 119)] {
+            XCTAssertTrue(painted(rep, x, y), "the gap at the window's corner, \(x), \(y)")
+        }
+        for (x, y) in [(10, 10), (195, 10), (10, 115), (195, 115)] {
+            XCTAssertFalse(painted(rep, x, y), "inside the window's corner at \(x), \(y)")
+        }
+    }
 }
 
 /// Right-clicking a row offers "Don't Arrange This App", and "Add This Window Now" on a window waiting to join.
