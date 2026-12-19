@@ -153,6 +153,7 @@ public struct Config: Equatable, Codable {
     public var newWindowPlacement: NewWindowPlacement = .besideFocused
     /// After the front window closes, if focus is not on a window of this Space, move it to the neighbor.
     public var focusAfterClose: Bool = true
+    public var limitWindowWidth = false
     /// Puts dialogs in a strip at the right edge and tiles the rest (sizes unchanged). Off by default.
     public var placeDialogsBeside: Bool = false
     /// The `move-to-space-*` shortcuts and the menu's sends also switch to the destination (move and follow). The command line is not affected.
@@ -276,7 +277,7 @@ public struct Config: Equatable, Codable {
         var c = Config()
         var problems: [String] = []
         func boolProblem(_ key: String) -> String { L(.configBoolProblem(key)) }
-        let known: Set<String> = ["gap", "gaps", "preferred-minimum", "unknown-floor", "quiet-interval", "per-app-timeout", "rule", "keys", "mode", "start-at-login", "exec-on-space-change", "exec-on-mode-change", "exec-on-window-sent", "new-window-placement", "focus-after-close", "accordion-padding", "focus-border", "notifications", "language", "show-shortcut-guide", "place-dialogs-beside", "follow-moved-window"]
+        let known: Set<String> = ["gap", "gaps", "preferred-minimum", "unknown-floor", "quiet-interval", "per-app-timeout", "rule", "keys", "mode", "start-at-login", "exec-on-space-change", "exec-on-mode-change", "exec-on-window-sent", "new-window-placement", "focus-after-close", "accordion-padding", "focus-border", "notifications", "language", "show-shortcut-guide", "limit-window-width", "place-dialogs-beside", "follow-moved-window"]
         for k in table.keys where !known.contains(k) { problems.append(L(.configUnknownSetting(k))) }
 
         func number(_ key: String, _ range: ClosedRange<Double>) -> Double? {
@@ -331,6 +332,9 @@ public struct Config: Equatable, Codable {
                 let quoted = languageValues.map { "\"\($0)\"" }
                 problems.append(L(.configLanguageInvalid(quoted.dropLast().joined(separator: Copy.listSeparator), quoted[quoted.count - 1])))
             }
+        }
+        if let v = table["limit-window-width"] {
+            if let b = v as? Bool { c.limitWindowWidth = b } else { problems.append(boolProblem("limit-window-width")) }
         }
         if let v = table["place-dialogs-beside"] {
             if let b = v as? Bool { c.placeDialogsBeside = b } else { problems.append(boolProblem("place-dialogs-beside")) }
@@ -484,7 +488,9 @@ public struct Config: Equatable, Codable {
     }
 
     public var plannerOptions: PlannerOptions {
-        PlannerOptions(gap: gap, unknownFloor: unknownFloor, maxRows: 4, preferredMinimum: preferredMinimum, accordionPadding: accordionPadding, gapVertical: gapVertical, outerLeft: outerLeft, outerTop: outerTop, outerRight: outerRight, outerBottom: outerBottom)
+        var options = PlannerOptions(gap: gap, unknownFloor: unknownFloor, maxRows: 4, preferredMinimum: preferredMinimum, accordionPadding: accordionPadding, gapVertical: gapVertical, outerLeft: outerLeft, outerTop: outerTop, outerRight: outerRight, outerBottom: outerBottom)
+        options.limitWindowWidth = limitWindowWidth
+        return options
     }
 
     /// Tiling exclusion rules (ignore, float). `space` rules do not count (windows not sent are arranged as usual).
@@ -547,6 +553,7 @@ public struct Config: Equatable, Codable {
         new-window-placement = "beside-focused"  # New window placement: beside-focused (next to the previously focused window) or end
         focus-after-close = true       # After closing the focused window, focus a nearby window if no window in this Space has focus
         show-shortcut-guide = true     # Show shortcuts after the modifier keys of a shortcut are held for about 0.8 seconds. false hides only that display; shortcuts still work.
+        limit-window-width = false     # Limit each tiled window to twice its height, subject to its minimum width
         place-dialogs-beside = false   # After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest. Its size does not change
         follow-moved-window = false    # After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line needs --follow either way
 
@@ -678,6 +685,7 @@ public struct Config: Equatable, Codable {
         out += "new-window-placement = \"\(newWindowPlacement.rawValue)\"\n"
         out += "focus-after-close = \(focusAfterClose)\n"
         out += "show-shortcut-guide = \(showShortcutGuide)\n"
+        out += "limit-window-width = \(limitWindowWidth)\n"
         out += "place-dialogs-beside = \(placeDialogsBeside)\n"
         out += "follow-moved-window = \(followMovedWindow)\n"
         out += "language = \"\(language)\"\n"

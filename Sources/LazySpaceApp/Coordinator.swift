@@ -569,8 +569,9 @@ final class Coordinator {
     private var focusReadRequested = false
     /// Per Space, actual frames from the last completed operation, used to detect mouse edits.
     private var lastPlans: [String: [WindowID: CGRect]] = [:]
-    /// The tree as placed for `lastPlans` (`Plan.shape`), kept and cleared with it so mouse edits read the shape those frames came from.
-    private var lastShapes: [String: Layout] = [:]
+    /// Interpret the last frames with the shape and width setting that placed them, even after a settings change,
+    /// and with the allocated tiles of the windows that setting narrowed. A display change while paused keeps it, with the frames placed, for Resume.
+    private var lastPlacements: [String: (shape: Layout, limitWindowWidth: Bool, widthAllocations: [WindowID: CGRect], frames: [WindowID: CGRect])] = [:]
     /// The left button was held; after release, frame changes during the hold are adopted once.
     private var mouseHeld = false
     /// A mouse edit not yet adopted.
@@ -1629,8 +1630,9 @@ final class Coordinator {
                 // The committed region matches the reservation actually used (a region operation's region; other arrangements keep the saved region only if they reserved it).
                 if let region { setRegionLocked(key, op.regionDropped ? nil : region.plan) }
                 else if op.regionDropped || !options.reservesRegion { setRegionLocked(key, nil) }
-                lastPlans[key] = Dictionary(uniqueKeysWithValues: result.targets.compactMap { t in t.after.map { (t.id, $0) } })
-                lastShapes[key] = op.resultingShape
+                let placedFrames = Dictionary(uniqueKeysWithValues: result.targets.compactMap { t in t.after.map { (t.id, $0) } })
+                lastPlans[key] = placedFrames
+                lastPlacements[key] = op.resultingShape.map { ($0, options.limitWindowWidth, op.resultingWidthAllocations, placedFrames) }
                 // The layout now fits the current work area: a pending display or launch fit is done.
                 displayRefitPending.remove(key)
                 displayRefitFailures[key] = nil
@@ -1663,7 +1665,7 @@ final class Coordinator {
                     state.floatHomes[key] = homes.isEmpty ? nil : homes
                 }
                 if floatedLastWindow {
-                    state.layouts[key] = prior; lastPlans[key] = [:]; lastShapes[key] = nil
+                    state.layouts[key] = prior; lastPlans[key] = [:]; lastPlacements[key] = nil
                     result.outcome = .complete
                     result.verified = true
                     result.message = L(.coordinatorWindowRemovedFromTiling)
@@ -1690,7 +1692,7 @@ final class Coordinator {
                     // Drop the frame records so the partial frames are not mistaken for the user's mouse edit on return; the dirty redistribution fixes them.
                     hiddenRefitDirty.insert(String(sid))
                     lastPlans[String(sid)] = nil
-                    lastShapes[String(sid)] = nil
+                    lastPlacements[String(sid)] = nil
                 }
             }
             if kind != "auto-reconcile", let sid = result.spaceID {
@@ -2009,7 +2011,7 @@ final class Coordinator {
             let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: system.currentSpaceID(), workArea: workArea)
             let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
             if case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums) {
-                rects = plan.rects
+                rects = plan.allocatedRects
                 shape = plan.shape
             }
         }
@@ -2173,7 +2175,7 @@ final class Coordinator {
             guard case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums, focused: tileFocus) else {
                 return .refused(L(.coordinatorTheLayoutCouldNotBe), code: .layoutUnavailable)
             }
-            let rects = plan.rects.merging(members) { tile, _ in tile }
+            let rects = plan.allocatedRects.merging(members) { tile, _ in tile }
             var cursor = focused
             var target: WindowID?
             for _ in 0..<max(repeats, 1) {
@@ -3371,10 +3373,13 @@ final class Coordinator {
         }
         guard let sid = authorization.spaceID else { return refuse() }
         let key = String(sid)
-        lock.lock(); let prior = state.layouts[key]; lock.unlock()
+        lock.lock()
+        let prior = state.layouts[key]
+        let placement = lastPlacements[key]
+        lock.unlock()
         var adopted = prior
         // The frames adopted and the tree they are shown as: the last plan from now on, which a drag is measured from.
-        var adoptedFrames: (rects: [WindowID: CGRect], shape: Layout)?
+        var adoptedFrames: (rects: [WindowID: CGRect], shape: Layout, limitWindowWidth: Bool, widthAllocations: [WindowID: CGRect])?
         if let prior {
             // While waiting on AX, keep Pause and the saved layout, without locking the UI's state reads.
             let ids = Set(prior.windowIDs)
@@ -3400,14 +3405,29 @@ final class Coordinator {
             // Frames a window held at its minimum accounts for keep the intent; frames changed while paused are taken into the ratios.
             let limits = (constraints: knowledge.constraints(for: layout.windowIDs, spaceID: sid, workArea: snap.workArea), options: plannerOptions(forSpaceKey: key))
             let frames = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.frame) })
-            adopted = layout.root == nil ? nil : layout.packing(rects: frames, shape: shownShape(of: layout, spaceKey: key), limits: limits, tolerance: self.limits.tolerance)
+            // Where the windows were placed: the record, or after a relaunch, where the saved layout puts them before any closure.
+            var placed = placement?.frames
+            if placed == nil, case .fits(let plan) = Planner.fit(prior, in: snap.workArea, constraints: knowledge.constraints(for: prior.windowIDs, spaceID: sid, workArea: snap.workArea),
+                                                                 options: limits.options, maximums: knowledge.maximums(for: prior.windowIDs, workArea: snap.workArea),
+                                                                 focused: system.focusedWindowID()) {
+                placed = plan.rects
+            }
+            // Windows nobody moved while paused keep the saved proportions. Their frames show a closed neighbor's gap, a fold on a display
+            // that has since grown, or margins of the width setting, never a change of intent.
+            let unmoved = layout.windowIDs.allSatisfy { id in
+                placed?[id].map { frames[id]?.matches($0, tolerance: self.limits.tolerance) == true } ?? false
+            }
+            // Tiles narrowed by the width setting count with the span they were placed in, not one refit after closures or a work area change.
+            let allocations = Plan.restoringWidths(placement?.widthAllocations ?? [:], in: frames)
+            adopted = layout.root == nil ? nil : unmoved ? layout
+                : layout.packing(rects: allocations, shape: shownShape(of: layout, spaceKey: key), limits: limits, tolerance: self.limits.tolerance)
             // Where the windows sit as the adopted layout's tiles, those frames are the last plan from now on. A window resized while paused
             // that leaves a gap or overlap does not sit as a tile; the last plan stays, and the next look corrects the drift, as before.
             if let adopted, case .fits(let plan) = Planner.fit(adopted, in: snap.workArea, constraints: limits.constraints, options: limits.options,
                                                                maximums: knowledge.maximums(for: adopted.windowIDs, workArea: snap.workArea),
                                                                focused: system.focusedWindowID()),
                plan.rects.allSatisfy({ id, rect in frames[id]?.matches(rect, tolerance: self.limits.tolerance) == true }) {
-                adoptedFrames = (frames.filter { adopted.windowIDs.contains($0.key) }, plan.shape)
+                adoptedFrames = (frames.filter { adopted.windowIDs.contains($0.key) }, plan.shape, limits.options.limitWindowWidth, plan.limitedAllocations)
             }
         }
         guard system.axTrusted, system.currentSpaceID() == sid,
@@ -3418,8 +3438,11 @@ final class Coordinator {
             lock.unlock(); return refuse()
         }
         state.layouts[key] = adopted
-        if adopted == nil { lastPlans[key] = nil; lastShapes[key] = nil; layoutHistory[key] = nil; state.dialogRegions?[key] = nil }
-        else if let adoptedFrames { lastPlans[key] = adoptedFrames.rects; lastShapes[key] = adoptedFrames.shape }
+        if adopted == nil { lastPlans[key] = nil; lastPlacements[key] = nil; layoutHistory[key] = nil; state.dialogRegions?[key] = nil }
+        else if let adoptedFrames {
+            lastPlans[key] = adoptedFrames.rects
+            lastPlacements[key] = (adoptedFrames.shape, adoptedFrames.limitWindowWidth, adoptedFrames.widthAllocations, adoptedFrames.rects)
+        }
         // The adopted layout is where the windows are: a pending display or launch fit of this Space is done.
         displayRefitPending.remove(key)
         displayRefitFailures[key] = nil
@@ -3782,7 +3805,8 @@ final class Coordinator {
         if let last = lastWorkAreas, last != workAreas {
             lock.lock()
             lastPlans.removeAll()
-            lastShapes.removeAll()
+            // Resume reads the spans and frames the paused windows were placed in; without `lastPlans`, nothing else reads the record.
+            if !control.paused { lastPlacements.removeAll() }
             displayRefitPending = Set(state.layouts.keys)
             displayRefitFailures.removeAll()
             lock.unlock()
@@ -5765,7 +5789,13 @@ final class Coordinator {
             plan[newID] = frame
             lastPlans[spaceKey] = plan
         }
-        lastShapes[spaceKey] = lastShapes[spaceKey]?.replacing(oldID, with: newID)
+        if let previous = lastPlacements[spaceKey] {
+            var allocations = previous.widthAllocations
+            if let slot = allocations.removeValue(forKey: oldID) { allocations[newID] = slot }
+            var frames = previous.frames
+            if let frame = frames.removeValue(forKey: oldID) { frames[newID] = frame }
+            lastPlacements[spaceKey] = (previous.shape.replacing(oldID, with: newID), previous.limitWindowWidth, allocations, frames)
+        }
         store.save(state)
         lock.unlock()
         return true
@@ -5924,7 +5954,7 @@ final class Coordinator {
     func testingMouseEditPending() -> Bool { operationsQueue.sync { pendingMouseEdit } }
 
     /// For tests: the shape the last plan's frames were placed in.
-    func testingShape(spaceKey: String) -> Layout? { operationsQueue.sync { lock.lock(); defer { lock.unlock() }; return lastShapes[spaceKey] } }
+    func testingShape(spaceKey: String) -> Layout? { operationsQueue.sync { lock.lock(); defer { lock.unlock() }; return lastPlacements[spaceKey]?.shape } }
 
     /// For tests: the plan mouse edits and drift compare against.
     func testingPlan(spaceKey: String) -> [WindowID: CGRect]? { operationsQueue.sync { lock.lock(); defer { lock.unlock() }; return lastPlans[spaceKey] } }
@@ -6016,7 +6046,7 @@ final class Coordinator {
                                      authorization: OperationAuthorization?) -> (edits: [(id: WindowID, edit: ManualEdit, frame: CGRect)], complete: Bool, changed: Int)? {
         lock.lock()
         let plan = lastPlans[spaceKey] ?? [:]
-        let shape = lastShapes[spaceKey] ?? layout
+        let shape = lastPlacements[spaceKey]?.shape ?? layout
         let floating = Set(state.floating[spaceKey] ?? [])
         let zoomed = state.zoomed[spaceKey]
         lock.unlock()
@@ -6085,11 +6115,12 @@ final class Coordinator {
         case .resize(let w, let deltas):
             // A drag moves a boundary from where it was shown: the frames the last arrangement placed, which the drag was measured from.
             // Where a window was held at its minimum there, the saved ratios are the intent, not those frames.
-            lock.lock(); let placed = lastPlans[spaceKey]; let placedShape = lastShapes[spaceKey]; lock.unlock()
+            lock.lock(); let placed = lastPlans[spaceKey]; let placement = lastPlacements[spaceKey]; lock.unlock()
             let workArea = system.currentWorkArea()
             let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: system.currentSpaceID(), workArea: workArea)
             let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
-            let options = plannerOptions(forSpaceKey: spaceKey)
+            var options = plannerOptions(forSpaceKey: spaceKey)
+            if let placement { options.limitWindowWidth = placement.limitWindowWidth }
             func tiles(_ l: Layout) -> Plan? {
                 guard case .fits(let plan) = Planner.fit(l, in: workArea, constraints: constraints, options: options, maximums: maximums) else { return nil }
                 return plan
@@ -6103,11 +6134,26 @@ final class Coordinator {
             // Each axis of a corner drag moves its own split; a split whose boundary does not move keeps its saved ratios.
             var edited = layout
             var resized = false
+            let shape = placement?.shape ?? layout
+            var allocations = placed
+            var widthScale = 1.0
+            if let placed, let limited = placement?.widthAllocations, !limited.isEmpty {
+                let slots = Plan.restoringWidths(limited, in: placed)
+                allocations = slots
+                // ManualEdit measured the drag as a fraction of the visible span, excluding outer margins.
+                if let visible = LayoutEdit.containerExtent(of: w, axis: .horizontal, in: shape, rects: placed),
+                   let total = LayoutEdit.containerExtent(of: w, axis: .horizontal, in: shape, rects: slots), total > 0 {
+                    widthScale = visible / total
+                }
+            }
             for (axis, delta, edge) in deltas {
-                let start = placed.map { edited.shareEditStart(editing: w, along: [axis], rects: $0, shape: placedShape ?? layout, limits: nil, tolerance: limits.tolerance) }
-                guard let moved = LayoutEdit.resize(w, axis: axis, by: delta, in: start?.layout ?? edited, edge: edge) else { continue }
+                let start = allocations.map { edited.shareEditStart(editing: w, along: [axis], rects: $0, shape: shape, limits: nil, tolerance: limits.tolerance) }
+                let change = axis == .horizontal ? delta * widthScale : delta
+                guard let moved = LayoutEdit.resize(w, axis: axis, by: change, in: start?.layout ?? edited, edge: edge) else { continue }
                 resized = true
                 // Pressed into a window at its minimum, this boundary moves no tile; its split keeps the saved ratios.
+                if axis == .horizontal, change > 0, options.limitWindowWidth,
+                   let before = tiles(edited), tiles(moved)?.growsOnlyMargins(of: w, from: before) == true { continue }
                 if judge, start?.tiled == true, let before = tiles(edited), tiles(moved)?.rects == before.rects { continue }
                 edited = moved
             }

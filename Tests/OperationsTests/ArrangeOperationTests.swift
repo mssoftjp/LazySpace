@@ -417,6 +417,31 @@ final class ArrangeOperationTests: XCTestCase {
         XCTAssertEqual(widths, [840, 840, 840, 915, 991])
     }
 
+    func testWindowWidthLimitKeepsRealSpaceUnderAShortLeafForEndInsertion() throws {
+        let area = CGRect(x: 0, y: 25, width: 3440, height: 1055)
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3)
+        let s = FakeSystem(windows: [window(1, app: "a"), window(2, app: "b"), window(3, app: "c")], area: area)
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        s.fixed[a] = CGSize(width: 700, height: 440)
+        s.gone = [c]
+        func arrange(_ layout: Layout) throws -> Layout {
+            let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0),
+                                      options: options, priorLayout: layout, sleep: { _ in })
+            let result = op.run()
+            XCTAssertEqual(result.outcome, .complete, result.message)
+            return try XCTUnwrap(op.resultingLayout)
+        }
+        let prior = try arrange(Planner.rowLayout([a, b], rows: 1))
+        let before = s.frames
+        XCTAssertEqual(before[b]?.width, 2110)
+        s.gone = []
+        let added = try arrange(prior)
+        XCTAssertEqual(added.leftoverHeights[a], 440)
+        XCTAssertEqual(s.frames[c]?.minY, before[a]?.maxY)
+        XCTAssertEqual(s.frames[b], before[b])
+    }
+
     func testEndInsertStacksUnderAShortWideLeaf() {
         let area = CGRect(x: 0, y: 33, width: 1512, height: 949)
         let s = FakeSystem(windows: [
@@ -1205,6 +1230,63 @@ final class ArrangeOperationTests: XCTestCase {
         XCTAssertEqual(r.outcome, .notPossible)
         XCTAssertEqual(r.message, "右に窓がありません。")
         XCTAssertEqual(s.writes.count, 0)
+    }
+
+    func testWindowWidthLimitFollowsTheTilesAsWindowsLeaveAndReturn() {
+        let a = WindowID(1), b = WindowID(2)
+        let area = CGRect(x: 0, y: 25, width: 3440, height: 1415)
+        let s = FakeSystem(windows: [window(1, app: "a", x: 0), window(2, app: "b", x: 900)], area: area)
+        var prior: Layout?
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        func arrange() {
+            let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0),
+                                      options: options, priorLayout: prior, sleep: { _ in })
+            let result = op.run()
+            XCTAssertEqual(result.outcome, .complete, result.message)
+            prior = op.resultingLayout
+        }
+        s.gone = [b]
+        arrange()
+        XCTAssertEqual(s.frames[a], CGRect(x: 305, y: 25, width: 2830, height: 1415))
+        s.gone = []
+        arrange()
+        XCTAssertEqual(s.frames[a]?.width, 1720)
+        XCTAssertEqual(s.frames[b]?.width, 1720)
+        s.gone = [b]
+        arrange()
+        XCTAssertEqual(s.frames[a], CGRect(x: 305, y: 25, width: 2830, height: 1415))
+        options.limitWindowWidth = false
+        arrange()
+        XCTAssertEqual(s.frames[a], area)
+    }
+
+    func testWindowWidthLimitPreservesSharesAcrossRepeatedArrangementsAndZoom() {
+        let a = WindowID(1), b = WindowID(2)
+        let area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        let s = FakeSystem(windows: [window(1, app: "a", x: 0), window(2, app: "b", x: 900)], area: area)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        func arrange(zoom: WindowID? = nil) {
+            let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0),
+                                      options: options, priorLayout: layout, zoomed: zoom, sleep: { _ in })
+            let result = op.run()
+            XCTAssertEqual(result.outcome, .complete, result.message)
+            XCTAssertEqual(op.resultingLayout, layout)
+        }
+        arrange()
+        let frames = s.frames
+        XCTAssertEqual(frames[a]?.width, 2830)
+        XCTAssertEqual(frames[b]?.width, 1536)
+        s.writes = []
+        arrange()
+        XCTAssertTrue(s.writes.isEmpty)
+        arrange(zoom: a)
+        XCTAssertEqual(s.frames[a], area)
+        arrange()
+        XCTAssertEqual(s.frames, frames)
+        XCTAssertTrue(knowledge.maximums(for: [a, b], workArea: area).isEmpty)
     }
 
     func testZoomFillsOnlyTargetAndKeepsOthersAndLayout() {

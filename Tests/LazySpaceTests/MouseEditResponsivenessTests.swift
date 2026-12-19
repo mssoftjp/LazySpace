@@ -72,6 +72,41 @@ final class MouseEditResponsivenessTests: XCTestCase {
 
     private var adopted: Bool { system.frames[WindowID(1)]?.width == 1200 }
 
+    func testWindowWidthLimitKeepsTheDragRelativeToTheSplit() throws {
+        try "limit-window-width = true\n[gaps]\nouter-top = 200\nouter-bottom = 200".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+        _ = coordinator.reloadConfig(source: "file")
+        _ = coordinator.arrange(source: "test")
+        drain()
+        tick(); tick()
+        for x: CGFloat in [1500, 1450] {
+            mouse(.leftMouseDown)
+            mouse(.leftMouseDragged)
+            system.frames[WindowID(2)] = CGRect(x: x, y: 200, width: 1920 - x, height: 680)
+            mouse(.leftMouseUp)
+            tick(); tick()
+            XCTAssertEqual(system.frames[WindowID(1)]?.width, 1360)
+            XCTAssertEqual(system.frames[WindowID(2)]?.minX, x)
+        }
+        let frames = system.frames
+        mouse(.leftMouseDown)
+        mouse(.leftMouseDragged)
+        system.frames[WindowID(1)]?.size.width += 45
+        mouse(.leftMouseUp)
+        tick(); tick()
+        XCTAssertEqual(system.frames, frames, "growing a limited window must not shrink its neighbor")
+
+        // Reloading the preference does not move windows until the next arrangement.
+        try "limit-window-width = false\n[gaps]\nouter-top = 200\nouter-bottom = 200".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+        coordinator.reloadConfig(source: "file")
+        mouse(.leftMouseDown)
+        mouse(.leftMouseDragged)
+        system.frames[WindowID(2)] = CGRect(x: 1400, y: 200, width: 520, height: 680)
+        mouse(.leftMouseUp)
+        tick(); tick()
+        XCTAssertEqual(system.frames[WindowID(1)]?.width, 1400)
+        XCTAssertEqual(system.frames[WindowID(2)]?.minX, 1400)
+    }
+
     func testEdgeDragIsAdoptedOnTheSecondStillReadAfterRelease() {
         let started = Date()
         dragEdge()

@@ -145,6 +145,17 @@ final class SettingsWindowTests: XCTestCase {
         controller.window?.contentView?.layoutSubtreeIfNeeded()
     }
 
+    func testWindowWidthLimitSetting() throws {
+        try load(Config())
+        try select(.layout)
+        let limit = try button("Limit window width to twice its height")
+        XCTAssertEqual(limit.state, .off)
+        limit.performClick(nil)
+        XCTAssertTrue(coordinator.config.render().contains("limit-window-width = true"))
+        limit.performClick(nil)
+        XCTAssertEqual(coordinator.config, Config())
+    }
+
     func testSavingVisiblePreferencePreservesAdvancedValuesAndNilLogin() throws {
         var config = Config()
         config.quietInterval = 2.3

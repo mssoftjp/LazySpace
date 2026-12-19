@@ -5,6 +5,41 @@ import Foundation
 public struct Plan: Equatable {
     public var layout: Layout
     public var rects: [WindowID: CGRect]
+    /// Split proportions use the allocated tiles, even when a width preference leaves space inside them.
+    fileprivate var originalRects: [WindowID: CGRect]?
+    public var allocatedRects: [WindowID: CGRect] { originalRects ?? rects }
+
+    /// The allocated tiles of the windows a width preference narrowed.
+    public var limitedAllocations: [WindowID: CGRect] {
+        (originalRects ?? [:]).filter { id, slot in rects[id] != slot }
+    }
+
+    /// Recover only horizontal space from allocations recorded when the windows were placed. A paused window can move or resize without moving its split.
+    public static func restoringWidths(_ allocations: [WindowID: CGRect], in frames: [WindowID: CGRect]) -> [WindowID: CGRect] {
+        var result = frames
+        for (id, slot) in allocations {
+            guard var frame = frames[id] else { continue }
+            frame.origin.x = slot.minX
+            frame.size.width = slot.width
+            result[id] = frame
+        }
+        return result
+    }
+
+    /// Recover the horizontal space of windows still shown where this plan narrowed them.
+    public func restoringWidthMargins(in frames: [WindowID: CGRect], tolerance: Double) -> [WindowID: CGRect] {
+        Self.restoringWidths(limitedAllocations.filter { id, _ in
+            rects[id].map { frames[id]?.matches($0, tolerance: tolerance) == true } ?? false
+        }, in: frames)
+    }
+
+    /// A horizontal share increase with no visible width gain only takes room from another tile.
+    public func growsOnlyMargins(of id: WindowID, from before: Plan) -> Bool {
+        guard let slot = originalRects?[id], let frame = rects[id], frame.width < slot.width,
+              let oldSlot = before.allocatedRects[id], let oldFrame = before.rects[id] else { return false }
+        return slot.width > oldSlot.width && frame.width == oldFrame.width
+    }
+
     /// Windows with unknown constraints, computed with the provisional minimum.
     public var assumedUnknown: Set<WindowID>
     /// Rows used by the initial layout; 0 when recalculating the user's structure.
@@ -58,6 +93,7 @@ public struct PlannerOptions: Equatable {
     public var preferredMinimum: CGSize
     /// Width (pt) of the visible strip of unfocused accordion windows; 0 overlaps them completely.
     public var accordionPadding: Double
+    public var limitWindowWidth = false
     /// Width reserved on the right for the dialog region (region plus gap); 0 for none.
     public var reservedRight: Double = 0
     /// Height reserved at the bottom for the dialog region (region plus gap). Never used together with the right reservation.
@@ -164,7 +200,35 @@ public enum Planner {
         case .unfit(let unfit):
             return .unfit(unfit)
         case .placed(let shape):
-            return .fits(Plan(layout: layout, rects: rects, assumedUnknown: assumed, rows: 0, shape: Layout(root: shape, leftoverHeights: layout.leftoverHeights)))
+            var plan = Plan(layout: layout, rects: rects, assumedUnknown: assumed, rows: 0, shape: Layout(root: shape, leftoverHeights: layout.leftoverHeights))
+            // Apply the preference after both axes and app limits are settled. Never redistribute the
+            // margin or feed it back into the split ratios on the next arrangement.
+            if options.limitWindowWidth {
+                func reduction(_ id: WindowID) -> Double {
+                    guard let slot = rects[id] else { return 0 }
+                    let minimum = constraints[id]?.size?.width ?? 0
+                    let floorWidth = wholePoints(minimum > 0 ? minimum : options.unknownFloor.width)
+                    return max(0, slot.width - max(2 * slot.height, floorWidth))
+                }
+                func limit(_ node: LayoutNode) {
+                    // Equal insets preserve every exposed edge, including nested columns and folds.
+                    if let box = node.box, !box.accordion || box.axis != .horizontal {
+                        for child in box.children { limit(child) }
+                        return
+                    }
+                    let ids = node.windowIDs
+                    guard let amount = ids.map(reduction).min(), amount > 0 else { return }
+                    plan.originalRects = rects
+                    for id in ids {
+                        guard var slot = rects[id] else { continue }
+                        slot.origin.x += floor(amount / 2)
+                        slot.size.width -= amount
+                        plan.rects[id] = slot
+                    }
+                }
+                limit(shape)
+            }
+            return .fits(plan)
         }
     }
 
@@ -196,7 +260,7 @@ public enum Planner {
                     if firstFolded == nil { firstFolded = plan }
                     continue
                 }
-                let comfortable = plan.rects.values.allSatisfy { $0.width >= options.preferredMinimum.width && $0.height >= options.preferredMinimum.height }
+                let comfortable = plan.allocatedRects.values.allSatisfy { $0.width >= options.preferredMinimum.width && $0.height >= options.preferredMinimum.height }
                 if comfortable { return .fits(plan) }
                 if firstFit == nil { firstFit = plan }
             case .unfit(let u):

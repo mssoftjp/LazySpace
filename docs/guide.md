@@ -54,7 +54,7 @@ If a Space should be left alone, uncheck **Automatically Arrange This Space** in
 | **Automatically Arrange This Space** | Turns automatic arrangement on or off for the current Space |
 | **Arrange Now** | Arranges the current Space now and starts tiling it (`⌥⇧A`). It does not change the automatic setting above |
 | **Add One Waiting Window** | Adds a window that could not join automatically. Shown only when one is waiting |
-| **Pause LazySpace** | Stops all arrangement until you resume. Resuming does not move windows by itself |
+| **Pause LazySpace** | Stops all arrangement until you resume. Resuming does not move windows by itself. If no window was moved or resized while paused, the windows keep their proportions, even if a window closed or the display changed |
 | **Check Windows…** | Lists the windows in this Space, whether each one is eligible for tiling, and why not. Selecting a row briefly outlines that window. Right-clicking a row offers **Don't Arrange This App**, which adds the same rule as Settings › Apps, and, on a window that is **Waiting to Join**, **Add This Window Now** |
 | **Settings…** | Opens Settings (`⌘,`) |
 
@@ -98,6 +98,8 @@ When automatic arrangement is on, you can edit tiled windows with the mouse:
 - Drag the edge between two windows to resize them.
 - Drag a window by its title bar and release the mouse button with the pointer over another tiled window to swap them.
 - Release it anywhere else to put the window back.
+
+In Settings › Arrangement, turn on **Limit window width to twice its height** to center wide windows in their tiles. The next arrangement uses each window’s own height, even when windows are stacked vertically. The extra space stays in that tile, so the split proportions stay the same. An app that requires a wider window keeps its minimum width. Horizontal accordions and folded rows share the same side margins so neighboring windows remain visible, even if some windows exceed the limit. Trying to widen a window already at the limit leaves its neighbors in place. Moving a limited window while paused preserves its share of the row. Press `⌥Z` to fill the work area and press it again to restore the layout.
 
 Clicking alone never changes the layout. If a tiled window is resized another way, such as a double-click on its title bar or by the app itself, LazySpace puts it back. To fill the work area, press `⌥Z`.
 
@@ -145,6 +147,7 @@ You can change settings in the Settings window or in the file `~/.config/lazyspa
 |---|---|---|
 | `language` | `"system"` | `"system"`, `"en"`, `"de"`, `"es"`, `"fr"`, `"ja"`, `"ko"`, `"pt-BR"`, `"zh-Hans"`, or `"zh-Hant"` |
 | `gap` | `0` | Space between windows, 0–200 points (rounded to whole points). `[gaps]` sets `inner-horizontal`, `inner-vertical`, `outer-left`, `outer-top`, `outer-right`, and `outer-bottom` separately (each 0–200) |
+| `limit-window-width` | `false` | Limit each tiled window to twice its height, subject to the app’s minimum width |
 | `place-dialogs-beside` | `false` | After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest |
 | `follow-moved-window` | `false` | After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line is not affected |
 | `new-window-placement` | `"beside-focused"` | Where new windows join. `"end"` adds them at the end |

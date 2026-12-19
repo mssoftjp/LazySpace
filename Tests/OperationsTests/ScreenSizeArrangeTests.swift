@@ -30,6 +30,9 @@ final class ScreenSizeArrangeTests: XCTestCase {
         ("full HD display in portrait", CGRect(x: 0, y: 30, width: 1080, height: 1890)),
         ("QHD display in portrait", CGRect(x: 0, y: 25, width: 1440, height: 2535)),
         ("tablet as a display", CGRect(x: 0, y: 24, width: 1366, height: 1000)),
+        ("ultrawide", CGRect(x: 0, y: 25, width: 3440, height: 1415)),
+        ("super ultrawide left", CGRect(x: -5120, y: 25, width: 5120, height: 1415)),
+        ("wide scaled", CGRect(x: 0, y: 25, width: 2560, height: 1055)),
         ("full HD display left of the main one", CGRect(x: -1920, y: 25, width: 1920, height: 1055)),
     ]
 
@@ -89,6 +92,16 @@ final class ScreenSizeArrangeTests: XCTestCase {
     }
 
     func testArrangementsOnEveryScreen() {
+        checkArrangements(options: PlannerOptions())
+    }
+
+    func testWindowWidthLimitOnEveryScreen() {
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        checkArrangements(options: options)
+    }
+
+    private func checkArrangements(options: PlannerOptions) {
         var failures: [String] = []
         for screen in Self.screens {
             for apps in Self.sets {
@@ -96,7 +109,7 @@ final class ScreenSizeArrangeTests: XCTestCase {
                 let area = screen.area
                 let s = Self.system(apps, in: area)
                 let knowledge = ConstraintKnowledge()
-                let op = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0), sleep: { _ in })
+                let op = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options, sleep: { _ in })
                 let r = op.run()
                 let floated = Self.floated(r)
                 if Self.oneRowHolds(apps, in: area) {
@@ -122,7 +135,7 @@ final class ScreenSizeArrangeTests: XCTestCase {
                 guard r.outcome == .complete else { continue }
                 s.writes.removeAll()
                 let again = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0),
-                                             priorLayout: op.resultingLayout, sleep: { _ in })
+                                             options: options, priorLayout: op.resultingLayout, sleep: { _ in })
                 let second = again.run()
                 if second.outcome != .complete { failures.append("\(label): the second arrangement is \(second.outcome) — \(second.message)") }
                 if !s.writes.isEmpty {
@@ -161,12 +174,15 @@ final class ScreenSizeArrangeTests: XCTestCase {
     /// beside the strip, the minimums learned while writing drop it, and the fixed window then needs a pass of its own.
     static let partialBesideAStrip = [
         "QHD display with a dialog strip: editor 840 + photos 800 + settings fixed 740",
+        "wide scaled with a dialog strip: editor 840 + photos 800 + settings fixed 740",
     ]
 
     /// As above, beside the strip.
     static let partialOneAtATime = [
         "QHD display with a dialog strip, opened one at a time: editor 840 + photos 800 + settings fixed 740, window 3",
         "QHD display with a dialog strip, opened one at a time: editor 840 + photos 800 + settings fixed 740 + store 1000, window 3",
+        "wide scaled with a dialog strip, opened one at a time: editor 840 + photos 800 + settings fixed 740, window 3",
+        "wide scaled with a dialog strip, opened one at a time: editor 840 + photos 800 + settings fixed 740 + store 1000, window 3",
     ]
 
     static let stripWidth = 340.0

@@ -102,6 +102,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let gapField = NSTextField()
     private let placementPopup = NSPopUpButton()
     private let placementPreview = ActionPictogramView()
+    private let limitWidthBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let dialogsBesideBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let accessIcon = NSImageView()
     private let accessState = NSTextField(labelWithString: "")
@@ -879,6 +880,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             explanation: L(.settingsWindowKeepsWindowsLikeCalculatorOr),
             columnWidth: form.controlColumnWidth
         ))
+        limitWidthBox.title = L(.settingsWindowLimitWindowWidth)
+        limitWidthBox.target = self
+        limitWidthBox.action = #selector(controlChanged)
+        form.addPlain(SettingsForm.checkboxColumn(limitWidthBox, explanation: nil, columnWidth: form.controlColumnWidth))
         form.addLabeled(L(.settingsWindowWindowSpacing), numberedControl(gapField, unit: L(.settingsWindowGapUnit), error: gapError))
         form.addLabeled(L(.settingsWindowPlaceNewWindows), placementRow)
         form.addLabeled(L(.settingsWindowBorder), borderBox)
@@ -1337,6 +1342,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if !uncommittedNumbers.contains(.gap) { gapField.stringValue = Config.number(c.gap) }
         placementPopup.selectItem(at: c.newWindowPlacement == .besideFocused ? 0 : 1)
         renderPlacementPreview()
+        limitWidthBox.state = c.limitWindowWidth ? .on : .off
         dialogsBesideBox.state = c.placeDialogsBeside ? .on : .off
         renderLogin()
         renderAccess()
@@ -1592,6 +1598,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let placement: Config.NewWindowPlacement = placementPopup.indexOfSelectedItem == 0 ? .besideFocused : .end
         var changed = false
         if next.newWindowPlacement != placement { next.newWindowPlacement = placement; changed = true }
+        if next.limitWindowWidth != (limitWidthBox.state == .on) { next.limitWindowWidth = limitWidthBox.state == .on; changed = true }
         if next.placeDialogsBeside != (dialogsBesideBox.state == .on) { next.placeDialogsBeside = dialogsBesideBox.state == .on; changed = true }
         if let id = languagePopup.selectedItem?.representedObject as? String, id != SettingsRules.languageID(next.language) {
             next.language = id

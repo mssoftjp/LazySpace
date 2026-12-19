@@ -261,6 +261,237 @@ final class RobustnessTests: XCTestCase {
         XCTAssertLessThanOrEqual(starts, 4)
     }
 
+    func testWindowWidthLimitKeepsNeighborsAndInsertionAcrossRows() throws {
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3), d = WindowID(4), e = WindowID(5)
+        let row = LayoutNode.split(.horizontal, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: [1, 1, 1])
+        let layout = Layout(root: .split(.vertical, children: [row, .leaf(d)], ratios: [1, 1])).normalized()
+        let (coordinator, s, root) = make(layouts: ["7": layout])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+        coordinator.reloadConfig(source: "file")
+        s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        s.frames[c] = s.frames[a]
+        s.frames[d] = s.frames[b]
+        _ = coordinator.arrange(source: "test")
+        drain(coordinator)
+        XCTAssertLessThan(try XCTUnwrap(s.frames[a]).maxX, try XCTUnwrap(s.frames[d]).minX)
+        s.focused = a
+        XCTAssertTrue(coordinator.canApplyEdit(.focus(.down), focused: a))
+        XCTAssertTrue(coordinator.canApplyEdit(.swap(.down), focused: a))
+        _ = coordinator.edit(.focus(.down), source: "test")
+        drain(coordinator)
+        XCTAssertEqual(s.focused, d)
+        s.focused = a
+        _ = coordinator.edit(.swap(.down), source: "test")
+        drain(coordinator)
+        let swapped = LayoutEdit.swap(a, d, in: layout)
+        XCTAssertEqual(coordinator.state.layouts["7"], swapped)
+        s.frames[e] = s.frames[a]
+        _ = coordinator.integrateForeground([e], beside: a)
+        drain(coordinator)
+        XCTAssertEqual(coordinator.state.layouts["7"], swapped.inserting(e, beside: a))
+    }
+
+    func testWindowWidthLimitStopsKeyboardGrowthAtTheLimit() throws {
+        let a = WindowID(1), b = WindowID(2)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+        let (c, s, root) = make(layouts: ["7": layout])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: c.configURL, atomically: true, encoding: .utf8)
+        _ = c.reloadConfig(source: "file")
+        s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        _ = c.arrange(source: "test")
+        drain(c)
+        XCTAssertEqual(s.frames[a]?.width, 2830)
+        s.focused = a
+        _ = c.edit(.resize(.horizontal, 0.05), source: "test")
+        drain(c)
+        XCTAssertEqual(c.state.layouts["7"], layout)
+        XCTAssertEqual(s.frames[b]?.width, 1536)
+        _ = c.edit(.resize(.horizontal, -0.2), source: "test")
+        drain(c)
+        XCTAssertEqual(s.frames[a]?.width, 2560)
+    }
+
+    func testWindowWidthLimitPreservesSplitOnResume() throws {
+        let a = WindowID(1), b = WindowID(2)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+        let (c, s, root) = make(layouts: ["7": layout])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: c.configURL, atomically: true, encoding: .utf8)
+        _ = c.reloadConfig(source: "file")
+        s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        _ = c.arrange(source: "test")
+        drain(c)
+        XCTAssertEqual(s.frames[a]?.width, 2830)
+        let original = try XCTUnwrap(s.frames[a])
+        for frame in [original, original.offsetBy(dx: 50, dy: 0), original.insetBy(dx: 50, dy: 0)] {
+            c.pause()
+            drain(c)
+            s.frames[a] = frame
+            XCTAssertNil(c.resume())
+            drain(c)
+            XCTAssertEqual(c.state.layouts["7"], layout)
+        }
+        c.pause()
+        drain(c)
+        try "limit-window-width = false".write(to: c.configURL, atomically: true, encoding: .utf8)
+        c.reloadConfig(source: "file")
+        s.frames[a] = original
+        XCTAssertNil(c.resume())
+        drain(c)
+        XCTAssertEqual(c.state.layouts["7"], layout, "the previous arrangement still has margins")
+    }
+
+    /// The spans recorded when the windows were placed are restored, never spans refit after a window closed or the work area changed.
+    func testWindowWidthLimitResumeRestoresPlacedSpans() throws {
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3)
+        func horizontalRatios(_ layout: Layout?) -> [Double]? {
+            guard case .split(.horizontal, _, let ratios)? = layout?.root else { return nil }
+            return ratios
+        }
+        let cases: [(ratios: [Double], change: (CoordinatorSystem) -> Void, expected: [Double])] = [
+            ([0.6, 0.2, 0.2], { $0.frames[c] = nil }, [0.75, 0.25]),
+            ([0.5, 0.25, 0.25], { $0.frames[c] = nil }, [2.0 / 3, 1.0 / 3]),
+            ([0.6, 0.2, 0.2], { $0.area = CGRect(x: 0, y: 25, width: 3440, height: 1415) }, [0.6, 0.2, 0.2]),
+        ]
+        for (index, item) in cases.enumerated() {
+            let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: item.ratios))
+            let (coordinator, s, root) = make(layouts: ["7": layout])
+            defer { try? FileManager.default.removeItem(at: root) }
+            try "limit-window-width = true".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+            _ = coordinator.reloadConfig(source: "file")
+            s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+            s.frames[c] = s.frames[a]
+            _ = coordinator.arrange(source: "test")
+            drain(coordinator)
+            coordinator.pause()
+            drain(coordinator)
+            // Observations go on while paused; one after the change sees the new work area.
+            coordinator.operationsQueue.sync { coordinator.tick() }
+            item.change(s)
+            coordinator.operationsQueue.sync { coordinator.tick() }
+            XCTAssertNil(coordinator.resume(), "case \(index)")
+            drain(coordinator)
+            let ratios = try XCTUnwrap(horizontalRatios(coordinator.state.layouts["7"]), "case \(index)")
+            XCTAssertEqual(ratios.count, item.expected.count, "case \(index)")
+            for (actual, expected) in zip(ratios, item.expected) {
+                XCTAssertEqual(actual, expected, accuracy: 0.005, "case \(index): \(ratios)")
+            }
+        }
+    }
+
+    /// Windows nobody moved while paused keep the saved proportions: their frames say how they were placed, not what the split means.
+    func testResumeKeepsProportionsOfWindowsLeftWherePlaced() throws {
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3)
+        func ratios(_ layout: Layout?) -> [Double]? {
+            guard case .split(.horizontal, _, let ratios)? = layout?.root else { return nil }
+            return ratios
+        }
+        let wide = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        for limit in [true, false] {
+            // The middle window closes next to a window held at its minimum.
+            do {
+                let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: [0.7, 0.15, 0.15]))
+                let (coordinator, s, root) = make(layouts: ["7": layout])
+                defer { try? FileManager.default.removeItem(at: root) }
+                try "limit-window-width = \(limit)".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+                _ = coordinator.reloadConfig(source: "file")
+                s.area = wide
+                s.frames[c] = s.frames[a]
+                s.minimums[c] = CGSize(width: 1400, height: 0)
+                _ = coordinator.arrange(source: "test")
+                drain(coordinator)
+                XCTAssertEqual(s.frames[c]?.width ?? 0, 1400, accuracy: 1, "limit \(limit)")
+                coordinator.pause()
+                drain(coordinator)
+                coordinator.operationsQueue.sync { coordinator.tick() }
+                s.frames[b] = nil
+                coordinator.operationsQueue.sync { coordinator.tick() }
+                XCTAssertNil(coordinator.resume(), "limit \(limit)")
+                drain(coordinator)
+                let resumed = try XCTUnwrap(ratios(coordinator.state.layouts["7"]), "limit \(limit)")
+                XCTAssertEqual(resumed.first ?? 0, 0.7 / 0.85, accuracy: 0.005, "closure, limit \(limit): \(resumed)")
+                // The next arrangement places that intent instead of reading the gap back.
+                _ = coordinator.arrange(source: "test")
+                drain(coordinator)
+                let arranged = try XCTUnwrap(ratios(coordinator.state.layouts["7"]), "limit \(limit)")
+                XCTAssertEqual(arranged.first ?? 0, 0.7 / 0.85, accuracy: 0.005, "closure arranged, limit \(limit): \(arranged)")
+                XCTAssertEqual(try XCTUnwrap(s.frames[c]).minX, 5120 - 1400, accuracy: 1, "limit \(limit)")
+            }
+            // Folded on a narrow display, then the display grows while paused.
+            do {
+                let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+                let (coordinator, s, root) = make(layouts: ["7": layout])
+                defer { try? FileManager.default.removeItem(at: root) }
+                try "limit-window-width = \(limit)".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
+                _ = coordinator.reloadConfig(source: "file")
+                s.area = CGRect(x: 0, y: 25, width: 1200, height: 800)
+                s.minimums[a] = CGSize(width: 800, height: 0)
+                s.minimums[b] = CGSize(width: 800, height: 0)
+                _ = coordinator.arrange(source: "test")
+                drain(coordinator)
+                _ = coordinator.arrange(source: "test")
+                drain(coordinator)
+                XCTAssertEqual(s.frames[a]?.width, s.frames[b]?.width, "folded, limit \(limit)")
+                coordinator.pause()
+                drain(coordinator)
+                coordinator.operationsQueue.sync { coordinator.tick() }
+                s.area = wide
+                coordinator.operationsQueue.sync { coordinator.tick() }
+                XCTAssertNil(coordinator.resume(), "limit \(limit)")
+                drain(coordinator)
+                let resumed = try XCTUnwrap(ratios(coordinator.state.layouts["7"]), "limit \(limit)")
+                XCTAssertEqual(resumed.first ?? 0, 0.7, accuracy: 0.005, "fold, limit \(limit): \(resumed)")
+                _ = coordinator.arrange(source: "test")
+                drain(coordinator)
+                let arranged = try XCTUnwrap(ratios(coordinator.state.layouts["7"]), "limit \(limit)")
+                XCTAssertEqual(arranged.first ?? 0, 0.7, accuracy: 0.005, "fold arranged, limit \(limit): \(arranged)")
+                XCTAssertEqual(try XCTUnwrap(s.frames[b]).minX, 5120 * 0.7, accuracy: 1, "limit \(limit)")
+            }
+        }
+    }
+
+    /// After a relaunch while paused there is no record of the placed spans; windows still where the saved layout puts them keep it.
+    func testWindowWidthLimitResumeAfterRelaunchKeepsTheSplit() throws {
+        let a = WindowID(1), b = WindowID(2)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+        let (first, s, root) = make(layouts: ["7": layout])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: first.configURL, atomically: true, encoding: .utf8)
+        _ = first.reloadConfig(source: "file")
+        s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        _ = first.arrange(source: "test")
+        drain(first)
+        XCTAssertEqual(s.frames[a]?.width, 2830)
+        let placed = s.frames
+        let saved = first.state.layouts["7"]
+        first.pause()
+        drain(first)
+        let second = Coordinator(system: s, store: StateStore(root: root), configURL: first.configURL, takeCensus: s.census, takeOverview: { nil })
+        second.limits.settleDelay = 0
+        _ = second.reloadConfig(source: "file")
+        XCTAssertNil(second.resume())
+        drain(second)
+        XCTAssertEqual(second.state.layouts["7"], saved)
+        XCTAssertEqual(s.frames, placed, "Resume writes no geometry")
+    }
+
+    func testWindowWidthLimitDoesNotTriggerAnotherSoloFill() throws {
+        let id = WindowID(1)
+        let (c, s, root) = make(layouts: ["7": Layout(root: .leaf(id))])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: c.configURL, atomically: true, encoding: .utf8)
+        _ = c.reloadConfig(source: "file")
+        s.area = CGRect(x: -3440, y: 25, width: 3440, height: 1415)
+        s.frames = [id: CGRect(x: -2400, y: 80, width: 640, height: 440)]
+        s.focused = id
+        XCTAssertTrue(c.fillSoloIfNeeded(current: s.census(7), spaceKey: "7"))
+        drain(c)
+        XCTAssertEqual(s.frames[id], CGRect(x: -3135, y: 25, width: 2830, height: 1415))
+        XCTAssertFalse(c.fillSoloIfNeeded(current: s.census(7), spaceKey: "7"))
+    }
+
     func testSoloWindowFillsTheWorkArea() {
         let (coordinator, system, root) = make(layouts: [
             "7": Layout(root: .leaf(WindowID(1)), leftoverHeights: [WindowID(1): 440])

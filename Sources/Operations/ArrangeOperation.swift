@@ -42,7 +42,7 @@ public final class ArrangeOperation {
         case reclaim
     }
     private let unanswered: UnansweredPolicy
-    /// Edit of layout intent: takes the current intent, the frames computed from it, and the tree as placed (`Plan.shape`, where folded splits are
+    /// Edit of layout intent: takes the current intent, its allocated tiles, and the tree as placed (`Plan.shape`, where folded splits are
     /// accordions; neighbors come from it), and returns the new intent; nil means "cannot be done". The returned tree is intent, never the shape.
     public typealias Transform = (Layout, [WindowID: CGRect], Layout) -> Layout?
     private let transform: Transform?
@@ -72,6 +72,8 @@ public final class ArrangeOperation {
     public private(set) var resultingLayout: Layout?
     /// The tree as placed for the frames written with `resultingLayout` (`Plan.shape`: folded splits are accordions); nil without a plan.
     public private(set) var resultingShape: Layout?
+    /// The allocated tiles of windows `limit-window-width` narrowed in the frames written with `resultingShape`.
+    public private(set) var resultingWidthAllocations: [WindowID: CGRect] = [:]
 
     // MARK: Dialog region (`place-dialogs-beside`)
 
@@ -376,9 +378,14 @@ public final class ArrangeOperation {
             // With an edit (transform), how new windows are inserted is also up to the edit.
             if transform == nil {
                 let existing = inspection.targets.filter { layout.windowIDs.contains($0.id) }
-                let frames = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0.frame) })
-                let tiled = Self.covers(existing.map(\.frame), along: .horizontal, area: options.tilingArea(snapshot.workArea), tolerance: limits.tolerance)
-                    || Self.covers(existing.map(\.frame), along: .vertical, area: options.tilingArea(snapshot.workArea), tolerance: limits.tolerance)
+                var frames = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0.frame) })
+                if options.limitWindowWidth, existing.count < ids.count,
+                   case .fits(let priorPlan) = Planner.fit(layout, in: snapshot.workArea, constraints: constraints, options: options,
+                                                          maximums: initialMaximums(ids, workArea: snapshot.workArea), focused: focused) {
+                    frames = priorPlan.restoringWidthMargins(in: frames, tolerance: limits.tolerance)
+                }
+                let tiled = Self.covers(Array(frames.values), along: .horizontal, area: options.tilingArea(snapshot.workArea), tolerance: limits.tolerance)
+                    || Self.covers(Array(frames.values), along: .vertical, area: options.tilingArea(snapshot.workArea), tolerance: limits.tolerance)
                 for id in ids where !layout.windowIDs.contains(id) {
                     // Stack below a short fixed window only when the free space fits the preferred size; the tree is not rebuilt.
                     let known = constraints[id]?.size
@@ -407,22 +414,26 @@ public final class ArrangeOperation {
             }
         }
         // The edit (transforming layout intent).
+        var widthEditStart: Plan?
         if let transform {
             var baseRects: [WindowID: CGRect] = [:]
+            var allocatedRects: [WindowID: CGRect] = [:]
             var baseShape = baseLayout
             if case .fits(let p) = Planner.fit(baseLayout, in: snapshot.workArea, constraints: constraints, options: options, maximums: initialMaximums(ids, workArea: snapshot.workArea), focused: focused) {
                 baseRects = p.rects
+                allocatedRects = p.allocatedRects
                 baseShape = p.shape
+                if options.limitWindowWidth, shareEdit?.axes == [.horizontal] { widthEditStart = p }
             }
             // A share edit moves a boundary from where it is shown: where a window is held at its minimum, the saved ratios are the intent, not the tiles.
             // Other edits (swap, move, join) carry the intent.
             var start = baseLayout
             if let shareEdit, !baseRects.isEmpty {
-                let edit = baseLayout.shareEditStart(editing: shareEdit.window, along: shareEdit.axes, rects: baseRects, shape: baseShape, limits: (constraints, options))
+                let edit = baseLayout.shareEditStart(editing: shareEdit.window, along: shareEdit.axes, rects: allocatedRects, shape: baseShape, limits: (constraints, options))
                 if edit.tiled { shareEditStart = (baseLayout, baseRects) }
                 start = edit.layout
             }
-            guard let edited = transform(start, baseRects, baseShape) else {
+            guard let edited = transform(start, allocatedRects, baseShape) else {
                 builder.markAllUnapplied(note: L(.arrangeOperationEditNotPossible))
                 return builder.finish(outcome: .notPossible, stopReason: nil, message: transformFailure, finishedAt: now(), wallMs: elapsedMs())
             }
@@ -435,7 +446,7 @@ public final class ArrangeOperation {
             // Folded frames overlap and say nothing about the proportions.
             if case .fits(let preview) = Planner.fit(baseLayout, in: snapshot.workArea, constraints: constraints, options: options, maximums: caps, focused: focused), !preview.folded {
                 let grew = inspection.targets.contains { target in
-                    guard let planned = preview.rects[target.id] else { return false }
+                    guard let planned = preview.allocatedRects[target.id] else { return false }
                     let cap = caps[target.id]
                     let widthFree = cap == nil || cap!.width <= 0
                     let heightFree = cap == nil || cap!.height <= 0
@@ -500,6 +511,9 @@ public final class ArrangeOperation {
                 outcome: .notPossible, stopReason: nil,
                 message: kind.hasPrefix("edit:") ? L(.arrangeOperationEditDoesntFit(unfit)) : unfit,
                 finishedAt: now(), wallMs: elapsedMs())
+        }
+        if let before = widthEditStart, let shareEdit, plan.growsOnlyMargins(of: shareEdit.window, from: before) {
+            plan = before
         }
         baseLayout = plan.layout
         // Zoom: only the target window fills the work area; the others leave the targets and keep their positions.
@@ -924,6 +938,7 @@ public final class ArrangeOperation {
                 // The layout without those apps' windows is committed; the windows stay where they are (the caller remembers them to return).
                 resultingLayout = zoomed == nil ? intent(after: plan, constraints: constraints) : finalLayout.normalized()
                 resultingShape = zoomed == nil ? plan.shape : nil
+                resultingWidthAllocations = zoomed == nil ? plan.limitedAllocations : [:]
                 return builder.finish(outcome: .complete, stopReason: nil,
                                       message: L(.arrangeOperationArrangedNoWindowListLeft(windows: statuses.count, apps)),
                                       finishedAt: finishedAt, wallMs: elapsedMs())
@@ -934,6 +949,7 @@ public final class ArrangeOperation {
         if allGood {
             resultingLayout = zoomed == nil ? intent(after: plan, constraints: constraints) : finalLayout.normalized()
             resultingShape = zoomed == nil ? plan.shape : nil
+            resultingWidthAllocations = zoomed == nil ? plan.limitedAllocations : [:]
             let placementNote = dialogPlacementMessage()
             let note = overflowSuffix(builder) + (placementNote.isEmpty ? "" : Copy.sentenceSeparator + placementNote)
             return builder.finish(outcome: .complete, stopReason: nil, message: completeMessage(tiled: statuses.count, ids: ids, note: note), finishedAt: finishedAt, wallMs: elapsedMs())
@@ -1188,7 +1204,7 @@ public final class ArrangeOperation {
             if let priorLayout, priorLayout.windowIDs == start.layout.windowIDs { return priorLayout }
             return start.layout.normalized()
         }
-        return plan.layout.packing(rects: plan.rects, shape: plan.shape, limits: (constraints, options)).normalized()
+        return plan.layout.packing(rects: plan.allocatedRects, shape: plan.shape, limits: (constraints, options)).normalized()
     }
 
     private func overflowSuffix(_ builder: ResultBuilder) -> String {

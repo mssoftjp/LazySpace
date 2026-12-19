@@ -10,6 +10,14 @@ final class ConfigDocumentTests: XCTestCase {
         return try ConfigDocument.applying(next, to: source, replacing: previous)
     }
 
+    func testWindowWidthLimitRoundTrip() throws {
+        let source = "limit-window-width = true # keep\n"
+        let config = try Config.load(toml: source)
+        XCTAssertTrue(config.render().contains("limit-window-width = true"))
+        XCTAssertEqual(try Config.load(toml: config.render()), config)
+        XCTAssertThrowsError(try Config.load(toml: "limit-window-width = 2"))
+    }
+
     func testSingleChangedValuePreservesEveryOtherByte() throws {
         let source = "# 見出し\ngap = 0 # 隙間\naccordion-padding = 30 # keep\n"
         let patched = try patch(source) { $0.gap = 8 }

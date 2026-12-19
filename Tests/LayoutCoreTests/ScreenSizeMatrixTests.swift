@@ -34,8 +34,34 @@ final class ScreenSizeMatrixTests: XCTestCase {
         Screen(name: "full HD display in portrait", area: CGRect(x: 0, y: 30, width: 1080, height: 1890)),
         Screen(name: "QHD display in portrait", area: CGRect(x: 0, y: 25, width: 1440, height: 2535)),
         Screen(name: "tablet as a display", area: CGRect(x: 0, y: 24, width: 1366, height: 1000)),
+        Screen(name: "ultrawide", area: CGRect(x: 0, y: 25, width: 3440, height: 1415)),
+        Screen(name: "super ultrawide left", area: CGRect(x: -5120, y: 25, width: 5120, height: 1415)),
+        Screen(name: "wide scaled", area: CGRect(x: 0, y: 25, width: 2560, height: 1055)),
         Screen(name: "full HD display left of the main one", area: CGRect(x: -1920, y: 25, width: 1920, height: 1055)),
     ]
+
+    func testWindowWidthLimitUsesEachTileAndPreservesAllocations() throws {
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        let a = WindowID(1), b = WindowID(2)
+        for screen in Self.screens {
+            for layout in [Layout(root: .leaf(a)), Planner.rowLayout([a, b], rows: 1),
+                           Planner.rowLayout([a, b], rows: 2)] {
+                guard case .fits(let original) = Planner.fit(layout, in: screen.area, constraints: [:]),
+                      case .fits(let plan) = Planner.fit(layout, in: screen.area, constraints: [:], options: options)
+                else { return XCTFail(screen.name) }
+                XCTAssertEqual(plan.allocatedRects, original.rects, screen.name)
+                for (id, slot) in original.rects {
+                    let frame = try XCTUnwrap(plan.rects[id])
+                    XCTAssertEqual(frame.width, min(slot.width, 2 * slot.height), screen.name)
+                    XCTAssertEqual(frame.midX, slot.midX, accuracy: 0.5, screen.name)
+                    XCTAssertEqual(frame.height, slot.height)
+                    XCTAssertEqual(frame.minY, slot.minY)
+                    XCTAssertTrue(slot.contains(frame))
+                }
+            }
+        }
+    }
 
     struct Kind {
         let name: String
@@ -378,8 +404,17 @@ final class ScreenSizeMatrixTests: XCTestCase {
     /// parts of a split that fits do not overlap, folds keep their edges and strips, the outer split folds only when its parts do not fit
     /// side by side at their own minimums, and no frame depends on focus.
     func testNestedLayoutsOnEveryScreen() {
+        checkNestedLayouts(options: PlannerOptions())
+    }
+
+    func testWindowWidthLimitInNestedLayoutsOnEveryScreen() {
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        checkNestedLayouts(options: options)
+    }
+
+    private func checkNestedLayouts(options: PlannerOptions) {
         var failures: [String] = []
-        let options = PlannerOptions()
         func row(_ nodes: [LayoutNode]) -> LayoutNode { .split(.horizontal, children: nodes, ratios: Array(repeating: 1 / Double(nodes.count), count: nodes.count)) }
         func column(_ nodes: [LayoutNode]) -> LayoutNode { .split(.vertical, children: nodes, ratios: Array(repeating: 1 / Double(nodes.count), count: nodes.count)) }
         let w = ids(4).map { LayoutNode.leaf($0) }

@@ -6,6 +6,55 @@ final class PlannerTests: XCTestCase {
     let area = CGRect(x: 0, y: 25, width: 1920, height: 1055)
     func ids(_ n: Int) -> [WindowID] { (1...n).map { WindowID(UInt32($0)) } }
 
+    func testWindowWidthLimitRespectsGapsDialogStripAndAppLimits() {
+        var options = PlannerOptions(outerLeft: 20, outerTop: 10, outerRight: 40)
+        options.limitWindowWidth = true
+        options.reservedBottom = 150
+        let id = WindowID(1)
+        let wide = CGRect(x: -3440, y: 25, width: 3440, height: 1415)
+        func frame(minimum: Double, maximum: CGSize = .zero) -> CGRect? {
+            guard case .fits(let plan) = Planner.fit(Layout(root: .leaf(id)), in: wide,
+                constraints: [id: .known(CGSize(width: minimum, height: 100))], options: options, maximums: [id: maximum])
+            else { return nil }
+            return plan.rects[id]
+        }
+        XCTAssertEqual(frame(minimum: 300), CGRect(x: -2985, y: 35, width: 2510, height: 1255))
+        XCTAssertEqual(frame(minimum: 2600)?.width, 2600)
+        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 1800, height: 600))?.width, 1200)
+        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 800, height: 600))?.width, 800)
+    }
+
+    func testWindowWidthLimitKeepsAccordionNeighborsVisible() throws {
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        let windows = ids(3)
+        let layout = Layout(root: .accordion(.horizontal, children: windows.map(LayoutNode.leaf), ratios: [1, 1, 1]))
+        let wide = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        for (index, focus) in windows.enumerated() {
+            guard case .fits(let plan) = Planner.fit(layout, in: wide, constraints: [:], options: options, focused: focus)
+            else { return XCTFail() }
+            let front = try XCTUnwrap(plan.rects[focus])
+            XCTAssertEqual(front.width, index == 1 ? 2830 : 2860)
+            XCTAssertEqual(front.midX, wide.midX, accuracy: options.accordionPadding)
+            if index > 0 { XCTAssertEqual(front.minX - (try XCTUnwrap(plan.rects[windows[index - 1]])).minX, 30) }
+            if index < 2 { XCTAssertEqual((try XCTUnwrap(plan.rects[windows[index + 1]])).maxX - front.maxX, 30) }
+        }
+        let a = windows[0], b = windows[1], c = windows[2]
+        let column = LayoutNode.split(.vertical, children: [.leaf(b), .leaf(c)], ratios: [1, 1])
+        let nested = Layout(root: .accordion(.horizontal, children: [.leaf(a), column], ratios: [1, 1]))
+        let pair = Layout(root: .accordion(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [1, 1]))
+        guard case .fits(let minimum) = Planner.fit(layout, in: wide, constraints: [b: .known(CGSize(width: 2900, height: 500))], options: options, focused: b),
+              case .fits(let stacked) = Planner.fit(nested, in: wide, constraints: [:], options: options, focused: a),
+              case .fits(let short) = Planner.fit(pair, in: CGRect(x: 0, y: 0, width: 1512, height: 949), constraints: [:],
+                                                   options: options, maximums: [a: CGSize(width: 0, height: 400)], focused: b)
+        else { return XCTFail() }
+        XCTAssertEqual(minimum.rects[b]!.width, 2900)
+        XCTAssertEqual(minimum.rects[b]!.minX - minimum.rects[a]!.minX, 30)
+        XCTAssertEqual(minimum.rects[c]!.maxX - minimum.rects[b]!.maxX, 30)
+        for id in [b, c] { XCTAssertEqual(stacked.rects[id]!.maxX - stacked.rects[a]!.maxX, 30) }
+        XCTAssertEqual(short.rects[b]!.minX - short.rects[a]!.minX, 30)
+    }
+
     func testSingleWindowFillsArea() {
         guard case .fits(let plan) = Planner.initial(for: ids(1), in: area, constraints: [:]) else { return XCTFail() }
         XCTAssertEqual(plan.rects[WindowID(1)], area)
