@@ -51,12 +51,12 @@ extension ReadyWindowController {
         }
     }
 
-    static func showsRemediation(_ status: AppStatus) -> Bool {
+    static func showsRemediation(_ status: WindowListStatus) -> Bool {
         !status.trusted || !status.manualAvailable || !status.autoAvailable
     }
 
     /// A short reason shown right above the list. The long explanation is in the remediation sheet.
-    static func remediationReason(_ status: AppStatus) -> String? {
+    static func remediationReason(_ status: WindowListStatus) -> String? {
         guard showsRemediation(status) else { return nil }
         if !status.trusted { return accessibilityShort }
         if !status.spaceObservation || !status.manualAvailable { return spaceShort }
@@ -66,7 +66,7 @@ extension ReadyWindowController {
         return status.autoReason
     }
 
-    static func remediationChoices(_ status: AppStatus) -> [DetailSheet.Choice] {
+    static func remediationChoices(_ status: WindowListStatus) -> [DetailSheet.Choice] {
         var choices = [DetailSheet.closeChoice]
         if !status.trusted {
             choices.append(DetailSheet.Choice(kind: .openGeneralSettings, title: L(.windowListOpenGeneralSettings)))
@@ -80,7 +80,7 @@ extension ReadyWindowController {
         return choices
     }
 
-    static func remediationDetail(_ status: AppStatus) -> String {
+    static func remediationDetail(_ status: WindowListStatus) -> String {
         if !status.trusted {
             return L(.windowListThePermissionIsRequiredTo(AccessPane.name()))
         }
@@ -94,7 +94,7 @@ extension ReadyWindowController {
     }
 
     /// LazySpace is switched off in Input Monitoring, so input observation was refused.
-    static func inputMonitoringOff(_ status: AppStatus) -> Bool {
+    static func inputMonitoringOff(_ status: WindowListStatus) -> Bool {
         status.autoUnavailableCause == AutoUnavailableCause.inputMonitoring.rawValue
     }
 

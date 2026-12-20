@@ -54,6 +54,10 @@ struct HotkeyMemory: Equatable {
     private(set) var arrowSuppressed: Set<ArrowKey> = []
     private(set) var arrowConfirmed: Set<ArrowKey> = []
 
+    /// Desktop numbers and left/right directions (true for right) with any record, so a reader can reread only those settings.
+    var recordedDesktops: Set<Int> { Set((suppressed.union(confirmed)).map(\.shortcut.desktop)) }
+    var recordedArrows: Set<Bool> { Set((arrowSuppressed.union(arrowConfirmed)).map(\.shortcut.right)) }
+
     /// Drops records of another Dock (restarted or unreadable).
     mutating func forget(exceptDock dock: pid_t?) {
         suppressed = suppressed.filter { $0.dockPID == dock }

@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let previousOnChange = coordinator.onChange
         coordinator.onChange = { [weak self] in
             previousOnChange?()
-            self?.ready?.refreshLabels()
+            self?.ready?.statusChanged()
             self?.refreshStatusItem()
         }
 

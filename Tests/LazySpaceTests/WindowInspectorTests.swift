@@ -11,17 +11,17 @@ final class WindowInspectorTests: XCTestCase {
         XCTAssertFalse(ReadyWindowController.showsRemediation(inspectorStatus()))
         XCTAssertNil(ReadyWindowController.remediationReason(inspectorStatus()))
 
-        var paused = inspectorStatus(paused: true)
+        var paused = inspectorAppStatus(paused: true)
         paused.availability = .paused
         paused.availabilityReason = "Paused in all Spaces"
-        XCTAssertFalse(ReadyWindowController.showsRemediation(paused))
-        XCTAssertNil(ReadyWindowController.remediationReason(paused))
+        XCTAssertFalse(ReadyWindowController.showsRemediation(WindowListStatus(paused)))
+        XCTAssertNil(ReadyWindowController.remediationReason(WindowListStatus(paused)))
         XCTAssertNotEqual(StatusMenuCopy.availabilityTitle(paused), paused.manualReason)
 
-        var off = inspectorStatus(currentSpaceAutoPaused: true)
+        var off = inspectorAppStatus(currentSpaceAutoPaused: true)
         off.availability = .automatic
-        XCTAssertFalse(ReadyWindowController.showsRemediation(off))
-        XCTAssertNil(ReadyWindowController.remediationReason(off))
+        XCTAssertFalse(ReadyWindowController.showsRemediation(WindowListStatus(off)))
+        XCTAssertNil(ReadyWindowController.remediationReason(WindowListStatus(off)))
 
     }
 
@@ -38,10 +38,9 @@ final class WindowInspectorTests: XCTestCase {
     }
 
     func testRemediationCoversPermissionAndCapability() {
-        var missing = inspectorStatus(
+        let missing = inspectorStatus(
             trusted: false, manualAvailable: false, autoAvailable: false,
             manualReason: "A long accessibility essay that must stay off the main line.")
-        missing.availability = .needsSetup
         XCTAssertTrue(ReadyWindowController.showsRemediation(missing))
         XCTAssertEqual(ReadyWindowController.remediationReason(missing), "The \(AccessPane.name()) permission is required.")
         XCTAssertFalse(ReadyWindowController.remediationReason(missing)!.contains("essay"))
@@ -621,7 +620,7 @@ final class WindowInspectorTests: XCTestCase {
     }
 }
 
-private func inputMonitoringOffStatus() -> AppStatus {
+private func inputMonitoringOffStatus() -> WindowListStatus {
     var status = inspectorStatus(autoAvailable: false, inputObservation: "unavailable",
                                  autoReason: Coordinator.AutoGate.reason(for: .inputMonitoringOff))
     status.autoUnavailableCause = AutoUnavailableCause.inputMonitoring.rawValue
@@ -629,6 +628,22 @@ private func inputMonitoringOffStatus() -> AppStatus {
 }
 
 private func inspectorStatus(
+    trusted: Bool = true,
+    manualAvailable: Bool = true,
+    autoAvailable: Bool = true,
+    paused: Bool = false,
+    spaceObservation: Bool? = nil,
+    inputObservation: String = "mouseAndKeyboard",
+    lastResult: OperationResult? = nil,
+    manualReason: String = "Available",
+    autoReason: String = "Available"
+) -> WindowListStatus {
+    WindowListStatus(inspectorAppStatus(
+        trusted: trusted, manualAvailable: manualAvailable, autoAvailable: autoAvailable, paused: paused, spaceObservation: spaceObservation,
+        inputObservation: inputObservation, lastResult: lastResult, manualReason: manualReason, autoReason: autoReason))
+}
+
+private func inspectorAppStatus(
     trusted: Bool = true,
     manualAvailable: Bool = true,
     autoAvailable: Bool = true,
@@ -1029,5 +1044,344 @@ final class WindowListRowMenuTests: XCTestCase {
         completions[1](listed([4, 7]))
         controller.testingTimerFired()
         XCTAssertEqual(completions.count, 2, "once")
+    }
+}
+
+/// The window list reads status and windows only when they can still be shown.
+final class WindowListReadCountTests: XCTestCase {
+    private var live = WindowInspectLive(spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
+                                         status: inspectorStatus(), firstLaunchDone: true)
+    private var reads = 0
+    private var completions: [(Inspection) -> Void] = []
+
+    private func controller() -> ReadyWindowController {
+        TestWindows.inspector(loadInspection: { [unowned self] in completions.append($0) },
+                              readLive: { [unowned self] in reads += 1; return live },
+                              markReady: {}, openGeneralSettings: {})
+    }
+
+    /// Closed, a status change reads nothing; showing the list again shows the status as it is now.
+    func testAStatusChangeReadsNothingWhileTheListIsClosed() {
+        let controller = controller()
+        defer { controller.close() }
+        let created = reads
+        controller.statusChanged()
+        XCTAssertEqual(reads - created, 0, "never shown")
+        controller.showWindow(nil)
+        completions[0](inspection(space: 1, trusted: true, apps: ["Finder"]))
+        controller.close()
+        let closed = reads
+        live.status = inspectorStatus(autoAvailable: false, inputObservation: "unavailable")
+        for _ in 0..<3 { controller.statusChanged() }
+        XCTAssertEqual(reads - closed, 0, "closed")
+        XCTAssertEqual(completions.count, 1)
+        controller.showWindow(nil)
+        XCTAssertEqual(controller.surface().reason, "Input observation is unavailable.")
+        XCTAssertFalse(controller.surface().fixHidden)
+        XCTAssertEqual(completions.count, 2, "showing again reads the list at once")
+        let shown = reads
+        controller.statusChanged()
+        XCTAssertEqual(reads - shown, 1, "shown: one cheap status read")
+    }
+
+    /// Ordered out without closing (as when LazySpace is hidden), a status change reads nothing; shown again, the 1 s check catches up.
+    func testAHiddenListCatchesUpOnTheTimer() {
+        let controller = controller()
+        defer { controller.close() }
+        controller.showWindow(nil)
+        completions[0](inspection(space: 1, trusted: true, apps: ["Finder"]))
+        controller.window?.orderOut(nil)
+        let hidden = reads
+        live.status = inspectorStatus(autoAvailable: false, inputObservation: "unavailable")
+        controller.statusChanged()
+        controller.testingTimerFired()
+        XCTAssertEqual(reads - hidden, 0)
+        controller.window?.orderFront(nil)
+        controller.testingTimerFired()
+        XCTAssertEqual(controller.surface().reason, "Input observation is unavailable.")
+        XCTAssertEqual(completions.count, 1, "the same Space and permission: the list is not read again")
+    }
+
+    /// A result the list no longer wants (a newer read started, or the list closed) is dropped before status is read.
+    func testALateResultReadsNoStatus() {
+        let controller = controller()
+        defer { controller.close() }
+        controller.showWindow(nil)
+        controller.refreshTargets()
+        var before = reads
+        completions[0](inspection(space: 1, trusted: true, apps: ["Old"]))
+        XCTAssertEqual(reads - before, 0, "superseded")
+        XCTAssertTrue(controller.visibleRows().isEmpty)
+        controller.close()
+        before = reads
+        completions[1](inspection(space: 1, trusted: true, apps: ["Closed"]))
+        XCTAssertEqual(reads - before, 0, "closed")
+        XCTAssertEqual(completions.count, 2)
+    }
+
+    /// The result that is shown reads status once.
+    func testAShownResultReadsStatusOnce() {
+        let controller = controller()
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let before = reads
+        completions[0](inspection(space: 1, trusted: true, apps: ["Current"]))
+        XCTAssertEqual(controller.visibleRows().map(\.app), ["Current"])
+        XCTAssertEqual(reads - before, 1)
+    }
+
+    /// Ordered out while its read is pending, the list drops that read: its late result reads no status and asks for nothing, though
+    /// the Space changed meanwhile. Shown again, it reads once; a list already read is not read again for the same Space and permission.
+    func testHidingDropsAPendingReadAndShowingStartsItOnce() {
+        let controller = controller()
+        defer { controller.close() }
+        controller.showWindow(nil)
+        XCTAssertEqual(completions.count, 1)
+        controller.window?.orderOut(nil)
+        live.spaceID = 2
+        let hidden = reads
+        completions[0](inspection(space: 1, trusted: true, apps: ["Late"]))
+        controller.statusChanged()
+        controller.testingTimerFired()
+        XCTAssertEqual(reads - hidden, 0, "hidden: no status read")
+        XCTAssertEqual(completions.count, 1, "hidden: nothing read again")
+        XCTAssertTrue(controller.visibleRows().isEmpty)
+        controller.window?.orderFront(nil)
+        XCTAssertEqual(completions.count, 2, "shown again: the dropped read starts")
+        controller.testingTimerFired()
+        XCTAssertEqual(completions.count, 2, "once")
+        guard completions.count == 2 else { return }
+        completions[1](inspection(space: 2, trusted: true, apps: ["Current"]))
+        XCTAssertEqual(controller.visibleRows().map(\.app), ["Current"])
+        controller.window?.orderOut(nil)
+        controller.window?.orderFront(nil)
+        controller.testingTimerFired()
+        XCTAssertEqual(completions.count, 2, "already read: not read again")
+    }
+
+    /// Another window over the list does not hide it: the pending read is shown.
+    func testACoveredListKeepsItsRead() {
+        let controller = controller()
+        defer { controller.close() }
+        controller.showWindow(nil)
+        guard let window = controller.window else { return XCTFail("no window") }
+        let cover = NSWindow(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        cover.isReleasedWhenClosed = false
+        TestWindows.conceal(cover)
+        cover.order(.above, relativeTo: window.windowNumber)
+        defer { cover.orderOut(nil) }
+        completions[0](inspection(space: 1, trusted: true, apps: ["Current"]))
+        XCTAssertEqual(controller.visibleRows().map(\.app), ["Current"])
+        XCTAssertEqual(completions.count, 1)
+    }
+}
+
+/// Reads the window list asks for wait on the operations queue; only the latest one still wanted takes a snapshot.
+final class WindowListQueuedReadTests: XCTestCase {
+    private var root: URL!
+    private var system: CoordinatorSystem!
+    private var coordinator: Coordinator!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        system = CoordinatorSystem()
+        coordinator = Coordinator(system: system, store: StateStore(root: root), configURL: root.appendingPathComponent("config.toml"),
+                                  takeCensus: system.census, takeOverview: { nil })
+    }
+
+    override func tearDownWithError() throws {
+        drain()
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// The longest a test waits on a semaphore; the queue lets go by itself after this, so a failure never hangs the run.
+    private static let semaphoreLimit: DispatchTimeInterval = .seconds(3)
+
+    /// Holds the operations queue, as a running operation does, until the returned release runs (also at teardown, and after the limit).
+    private func hold(file: StaticString = #filePath, line: UInt = #line) -> () -> Void {
+        let release = DispatchSemaphore(value: 0)
+        let held = DispatchSemaphore(value: 0)
+        coordinator.operationsQueue.async { held.signal(); _ = release.wait(timeout: .now() + Self.semaphoreLimit) }
+        addTeardownBlock { release.signal() }
+        if held.wait(timeout: .now() + Self.semaphoreLimit) == .timedOut { XCTFail("the operations queue was not held", file: file, line: line) }
+        return { release.signal() }
+    }
+
+    /// Waits for the queue, then for the main-thread callbacks it sent.
+    private func drain() {
+        let done = expectation(description: "drained")
+        coordinator.operationsQueue.async { DispatchQueue.main.async { done.fulfill() } }
+        wait(for: [done], timeout: 10)
+    }
+
+    private func snapshots(_ body: () -> Void) -> Int {
+        drain()
+        let before = system.snapshotCount
+        body()
+        drain()
+        return system.snapshotCount - before
+    }
+
+    func testOnlyTheLatestQueuedReadTakesASnapshot() {
+        let gate = WindowInspectGate()
+        var results = 0
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            for _ in 0..<3 { gate.start(); coordinator.inspect(wanted: gate.latestRead()) { _ in results += 1 } }
+            release()
+        }, 1)
+        XCTAssertEqual(results, 1)
+
+        results = 0
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            gate.start(); coordinator.inspect(wanted: gate.latestRead()) { _ in results += 1 }
+            gate.close()
+            release()
+        }, 0, "closed before it ran")
+        XCTAssertEqual(results, 0)
+
+        // Without a check (as before), every queued read takes one.
+        results = 0
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            for _ in 0..<3 { coordinator.inspect { _ in results += 1 } }
+            release()
+        }, 3)
+        XCTAssertEqual(results, 3)
+    }
+
+    /// A read the list stops wanting after its snapshot calls back nothing and reports no status change.
+    func testAReadNoLongerWantedAfterItsSnapshotCallsBackNothing() {
+        let gate = WindowInspectGate()
+        var results = 0, changes = 0
+        coordinator.onChange = { changes += 1 }
+        XCTAssertEqual(snapshots {
+            gate.start(); coordinator.inspect(wanted: gate.latestRead()) { _ in results += 1 }
+            coordinator.operationsQueue.sync {}
+            gate.close()
+        }, 1, "the snapshot was taken")
+        XCTAssertEqual(results, 0)
+        XCTAssertEqual(changes, 0)
+
+        XCTAssertEqual(snapshots {
+            gate.start(); coordinator.inspect(wanted: gate.latestRead()) { _ in results += 1 }
+        }, 1)
+        XCTAssertEqual(results, 1, "a read still wanted calls back")
+        XCTAssertEqual(changes, 1)
+    }
+
+    private func listController(gate: WindowInspectGate, live: @escaping () -> WindowInspectLive) -> ReadyWindowController {
+        let controller = ReadyWindowController(
+            loadInspection: ReadyWindowController.loader(coordinator, gate: gate), readLive: live, markReady: {},
+            openGeneralSettings: {}, openInputMonitoringSettings: {}, outline: { _ in }, scrollerStyle: .overlay, inspectGate: gate)
+        TestWindows.conceal(controller.window)
+        return controller
+    }
+
+    /// Repeated refreshes, closing, reopening, and a permission change while the queue is busy.
+    func testTheListSkipsReadsItNoLongerWants() {
+        var live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
+                                     status: inspectorStatus(), firstLaunchDone: true)
+        let controller = listController(gate: WindowInspectGate(), live: { live })
+        defer { controller.close() }
+
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            controller.showWindow(nil)
+            controller.refreshTargets()
+            controller.refreshTargets()
+            release()
+        }, 1, "three requests, one read")
+        XCTAssertEqual(controller.visibleRows().count, 2, "the read that ran is shown")
+
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            controller.refreshTargets()
+            controller.close()
+            release()
+        }, 0, "closed before it ran")
+
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            controller.showWindow(nil)
+            controller.close()
+            controller.showWindow(nil)
+            release()
+        }, 1, "only the read after reopening")
+        XCTAssertEqual(controller.visibleRows().count, 2)
+
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            controller.refreshTargets()
+            system.trusted = false
+            live.trusted = false
+            live.status = inspectorStatus(trusted: false, manualAvailable: false, autoAvailable: false)
+            controller.statusChanged()
+            release()
+        }, 1, "the permission changed while it waited: only the read for the new state")
+        XCTAssertEqual(controller.surface().emptyMessage, ReadyWindowController.windowsUnavailableText)
+    }
+
+    /// A read already taking its snapshot is not interrupted; a newer read runs after it and only its result is shown.
+    func testAReadUnderWayFinishesAndTheNewerOneIsShown() {
+        let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
+                                     status: inspectorStatus(), firstLaunchDone: true)
+        let controller = listController(gate: WindowInspectGate(), live: { live })
+        defer { controller.close() }
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        var first = true
+        system.onSnapshot = { if first { first = false; entered.signal(); _ = release.wait(timeout: .now() + Self.semaphoreLimit) } }
+        addTeardownBlock { [system] in release.signal(); system?.onSnapshot = nil }
+        XCTAssertEqual(snapshots {
+            controller.showWindow(nil)
+            defer { release.signal() }
+            guard entered.wait(timeout: .now() + Self.semaphoreLimit) == .success else { return XCTFail("the first read did not start") }
+            system.frames[WindowID(3)] = CGRect(x: 0, y: 0, width: 400, height: 400)
+            controller.refreshTargets()
+        }, 2)
+        XCTAssertEqual(controller.visibleRows().count, 3, "the newer read is shown")
+    }
+
+    /// Ordered out while its read waits on the queue: that read takes no snapshot. Shown again, one read runs and is shown.
+    func testHidingSkipsAQueuedReadAndShowingRunsOne() {
+        let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
+                                     status: inspectorStatus(), firstLaunchDone: true)
+        let controller = listController(gate: WindowInspectGate(), live: { live })
+        defer { controller.close() }
+        XCTAssertEqual(snapshots {
+            let release = hold()
+            controller.showWindow(nil)
+            controller.window?.orderOut(nil)
+            release()
+        }, 0, "hidden before it ran")
+        XCTAssertTrue(controller.visibleRows().isEmpty)
+        XCTAssertEqual(snapshots { controller.window?.orderFront(nil) }, 1)
+        XCTAssertEqual(controller.visibleRows().count, 2)
+    }
+
+    /// In the app, each read that ran also reports a status change (`Coordinator.inspect`), which reads status while the list is shown.
+    func testStatusReadsWithTheCoordinatorsChangeReport() {
+        var reads = 0
+        let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
+                                     status: inspectorStatus(), firstLaunchDone: true)
+        let controller = listController(gate: WindowInspectGate(), live: { reads += 1; return live })
+        defer { controller.close() }
+        coordinator.onChange = { [weak controller] in controller?.statusChanged() }
+        controller.showWindow(nil)
+        drain()
+        XCTAssertEqual(controller.visibleRows().count, 2)
+        var before = reads
+        controller.refreshTargets()
+        drain()
+        XCTAssertEqual(reads - before, 1 + 1 + 1, "start, the shown result, the change report")
+
+        before = reads
+        let release = hold()
+        controller.refreshTargets()
+        controller.close()
+        release()
+        drain()
+        XCTAssertEqual(reads - before, 1, "only the start: the closed read took no snapshot and reported nothing")
     }
 }

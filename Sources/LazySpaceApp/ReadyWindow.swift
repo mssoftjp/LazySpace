@@ -10,6 +10,8 @@ import Operations
 final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate {
     private let loadInspection: (@escaping (Inspection) -> Void) -> Void
     private let readLive: () -> WindowInspectLive
+    /// Started with each read and closed with the window or when it is ordered out with a read pending, so a read still queued behind an operation can be skipped.
+    private let inspectGate: WindowInspectGate
     private let markReady: () -> Void
     private let openGeneralSettings: () -> Void
     private let openInputMonitoringSettings: () -> Void
@@ -35,6 +37,11 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
     private var emptyMessage: String?
     private var pollTimer: Timer?
     private var spaceObserver: NSObjectProtocol?
+    /// KVO on the window's `isVisible`: it changes on `orderOut`, hiding, and showing, not when another window covers the list.
+    private var visibilityObservation: NSKeyValueObservation?
+    private var shown = false
+    /// A read was pending when the list was ordered out: showing it again starts it once.
+    private var resumeOnShow = false
     private var generation: UInt64 = 0
     private var request: Request?
     private var displayedContext: WindowInspectContext?
@@ -80,8 +87,9 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
     }
 
     convenience init(openGeneralSettings: @escaping () -> Void) {
+        let gate = WindowInspectGate()
         self.init(
-            loadInspection: { Coordinator.shared.inspect(completion: $0) },
+            loadInspection: Self.loader(Coordinator.shared, gate: gate),
             readLive: { Self.live(from: Coordinator.shared) },
             markReady: { Coordinator.shared.markFirstLaunchDone() },
             openGeneralSettings: openGeneralSettings,
@@ -90,7 +98,13 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
             rowActions: RowActions(
                 canExclude: { Coordinator.shared.canExcludeApp($0) },
                 exclude: { Coordinator.shared.excludeApp($0, source: "window-list") },
-                add: { Coordinator.shared.requestIntegrate(window: $0, source: "window-list") == .started }))
+                add: { Coordinator.shared.requestIntegrate(window: $0, source: "window-list") == .started }),
+            inspectGate: gate)
+    }
+
+    /// Reads through the coordinator. Called on the main thread right after the list started the read on `gate`.
+    static func loader(_ coordinator: Coordinator, gate: WindowInspectGate) -> (@escaping (Inspection) -> Void) -> Void {
+        { completion in coordinator.inspect(wanted: gate.latestRead(), completion: completion) }
     }
 
     init(loadInspection: @escaping (@escaping (Inspection) -> Void) -> Void,
@@ -100,9 +114,11 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
          openInputMonitoringSettings: @escaping () -> Void,
          outline: @escaping (WindowID?) -> Void,
          rowActions: RowActions = RowActions(),
-         scrollerStyle: NSScroller.Style = NSScroller.preferredScrollerStyle) {
+         scrollerStyle: NSScroller.Style = NSScroller.preferredScrollerStyle,
+         inspectGate: WindowInspectGate = WindowInspectGate()) {
         self.loadInspection = loadInspection
         self.readLive = readLive
+        self.inspectGate = inspectGate
         self.markReady = markReady
         self.openGeneralSettings = openGeneralSettings
         self.openInputMonitoringSettings = openInputMonitoringSettings
@@ -126,6 +142,9 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         window.collectionBehavior = [.moveToActiveSpace]
         super.init(window: window)
         window.delegate = self
+        visibilityObservation = window.observe(\.isVisible, options: [.new]) { [weak self] window, _ in
+            MainActor.assumeIsolated { self?.visibilityChanged(window.isVisible) }
+        }
         build()
         applyChrome(readLive())
     }
@@ -133,6 +152,7 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
     required init?(coder: NSCoder) { return nil }
 
     deinit {
+        visibilityObservation?.invalidate()
         pollTimer?.invalidate()
         removeSpaceObserver()
     }
@@ -163,8 +183,27 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         pollTimer = nil
         removeSpaceObserver()
         generation &+= 1
+        inspectGate.close()
         request = nil
         checking = false
+        resumeOnShow = false
+    }
+
+    /// Ordered out without closing (LazySpace hidden), a pending read is dropped as on closing, without reading status; shown again,
+    /// that read starts once. A list already read stays: the 1 s check catches up on a change of Space or permission.
+    private func visibilityChanged(_ visible: Bool) {
+        guard visible != shown else { return }
+        shown = visible
+        if !visible {
+            guard request != nil else { return }
+            generation &+= 1
+            inspectGate.close()
+            request = nil
+            resumeOnShow = true
+        } else if resumeOnShow {
+            resumeOnShow = false
+            refreshTargets()
+        }
     }
 
     private func observeSpaceChanges() {
@@ -191,8 +230,9 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         refreshLabels()
     }
 
-    private static func live(from coordinator: Coordinator) -> WindowInspectLive {
-        let status = coordinator.status()
+    /// Read on every refresh while shown, so it takes the list's own status, not `status()`.
+    static func live(from coordinator: Coordinator) -> WindowInspectLive {
+        let status = coordinator.windowListStatus()
         return WindowInspectLive(
             spaceID: coordinator.system.currentSpaceID(),
             trusted: coordinator.system.axTrusted,
@@ -203,6 +243,8 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
     }
 
     override func showWindow(_ sender: Any?) {
+        // Showing reads the list below anyway.
+        resumeOnShow = false
         super.showWindow(sender)
         // No checks while closed; the timer exists only while shown.
         if pollTimer == nil {
@@ -310,6 +352,12 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
 
     // MARK: - Loading
 
+    /// The coordinator's status changed. Closed, nothing is read: showing the list reads status and the list at once.
+    func statusChanged() {
+        guard window?.isVisible == true else { return }
+        refreshLabels()
+    }
+
     /// Cheap status update. Rereads the list only when the Space, permission, or Space observation changed while shown.
     func refreshLabels() {
         let live = readLive()
@@ -354,12 +402,15 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         applyList(.rows([]))
         applyChrome(live)
         let requestedGeneration = generation
+        inspectGate.start()
         loadInspection { [weak self] inspection in
             self?.deliver(generation: requestedGeneration, inspection: inspection)
         }
     }
 
     private func deliver(generation: UInt64, inspection: Inspection) {
+        // A newer read started, or the list closed: drop it before reading status.
+        guard generation == self.generation else { return }
         let live = readLive()
         let snapshot = inspection.snapshot
         let decision = WindowInspectFreshness.decide(
@@ -408,7 +459,7 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
             rows = []
             applyList(.message(Self.mismatchText))
         }
-        applyChrome(readLive())
+        applyChrome(live)
     }
 
     private func applyList(_ body: ListBody) {

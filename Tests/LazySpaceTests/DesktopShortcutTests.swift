@@ -20,12 +20,14 @@ private struct Listing: SpaceListing {
 private final class FakeDesktopSource: DesktopShortcutSource {
     var reads: [Int: SpaceControl.DesktopShortcutRead] = [:]
     var count: Int? = 3
-    func desktopNumber(of target: UInt64) -> Int? { (7...9).contains(target) ? Int(target) - 6 : nil }
-    func ordinaryDesktopCount() -> Int? { count }
-    func desktopShortcut(_ desktop: Int) -> SpaceControl.DesktopShortcutRead { reads[desktop] ?? .off }
+    /// Every read, in order ("number 2", "count", "desktop 2", "arrow right").
+    var calls: [String] = []
+    func desktopNumber(of target: UInt64) -> Int? { calls.append("number \(target)"); return (7...9).contains(target) ? Int(target) - 6 : nil }
+    func ordinaryDesktopCount() -> Int? { calls.append("count"); return count }
+    func desktopShortcut(_ desktop: Int) -> SpaceControl.DesktopShortcutRead { calls.append("desktop \(desktop)"); return reads[desktop] ?? .off }
     var arrows: [Bool: SpaceControl.ArrowShortcutRead] = [false: .usable(.init(right: false, keyCode: 123, flags: 0x0084_0000)),
                                                          true: .usable(.init(right: true, keyCode: 124, flags: 0x0084_0000))]
-    func arrowShortcut(right: Bool) -> SpaceControl.ArrowShortcutRead { arrows[right] ?? .off }
+    func arrowShortcut(right: Bool) -> SpaceControl.ArrowShortcutRead { calls.append("arrow \(right ? "right" : "left")"); return arrows[right] ?? .off }
 }
 
 /// Tier 0 (macOS "Switch to Desktop N"): conditions, suppression records, guidance, and the status line.
@@ -416,6 +418,93 @@ final class DesktopShortcutTests: XCTestCase {
         XCTAssertEqual(coordinator.desktopShortcutStates()?.states.map(\.desktop), [1, 2, 3])
         coordinator.dockProcessID = { 8 }
         XCTAssertEqual(coordinator.arrowShortcutStates()?.right, .unverified)
+    }
+
+    // MARK: - Window list refreshes
+
+    /// Suppresses Desktop 2 (a pass-through), then switches to Desktop 1 without a record.
+    private func suppressDesktop2() {
+        switcher(event: .passedThrough)
+        switchTo(2)
+        switcher()
+        switchTo(1)
+    }
+
+    /// A suppressed shortcut turned off, seen by one window-list refresh, and set back to the same keys is tried again, as when the list read `status()`.
+    func testAWindowListRefreshExpiresARecordWhoseShortcutWasTurnedOff() {
+        make(); suppressDesktop2()
+        source.reads[2] = .off
+        _ = coordinator.windowListStatus()
+        source.reads[2] = .usable(Self.hotkey(2))
+        switchTo(2)
+        XCTAssertEqual(plans.last?.hotkey?.shortcut, Self.hotkey(2), "tried again")
+    }
+
+    /// A reassignment seen by the list drops the old record too; an unreadable read or an overlap with a LazySpace shortcut keeps it.
+    func testAWindowListRefreshKeepsRecordsForUnreadAndConflictReads() {
+        make(); suppressDesktop2()
+        for read: SpaceControl.DesktopShortcutRead in [.unread, .conflict(Self.hotkey(2))] {
+            source.reads[2] = read
+            _ = coordinator.windowListStatus()
+            source.reads[2] = .usable(Self.hotkey(2))
+            switchTo(2)
+            XCTAssertNil(plans.last?.hotkey, "\(read): still suppressed")
+            switchTo(1)
+        }
+        source.reads[2] = .usable(Self.hotkey(2, flags: 0x0018_0000))
+        _ = coordinator.windowListStatus()
+        source.reads[2] = .usable(Self.hotkey(2))
+        switchTo(2)
+        XCTAssertEqual(plans.last?.hotkey?.shortcut, Self.hotkey(2), "reassigned and back: tried again")
+    }
+
+    /// Left and right are expired separately by the list, like Desktops.
+    func testAWindowListRefreshExpiresAnArrowRecordWhoseShortcutWasTurnedOff() {
+        make()
+        let right = SpaceControl.ArrowHotkey(right: true, keyCode: 124, flags: 0x0084_0000)
+        coordinator.spaceSwitcherOverride = { _, plan, _ in
+            plan.arrows?.report(right, .passedThrough)
+            return .failure(.steppingUnavailable(.notHonored(right: true)))
+        }
+        switchTo(2)
+        XCTAssertEqual(coordinator.arrowShortcutStates()?.right, .paused)
+        source.arrows[true] = .off
+        source.calls = []
+        _ = coordinator.windowListStatus()
+        XCTAssertEqual(source.calls, ["arrow right"], "only the recorded direction")
+        source.arrows[true] = .usable(right)
+        XCTAssertEqual(coordinator.arrowShortcutStates()?.right, .unverified, "the old pause was dropped")
+        XCTAssertEqual(coordinator.arrowShortcutStates()?.left, .unverified, "left had no record")
+    }
+
+    /// Without a record the list reads no shortcut, Desktop, or Dock setting; with one, only that shortcut; while locked, none.
+    func testAWindowListRefreshReadsOnlyRecordedShortcuts() {
+        make()
+        var settingReads = 0
+        coordinator.screenCount = { settingReads += 1; return 1 }
+        coordinator.dockProcessID = { settingReads += 1; return 7 }
+        coordinator.reordersByRecentUse = { settingReads += 1; return false }
+        coordinator.dockShortcutFreshness = { settingReads += 1; return .current }
+        _ = coordinator.windowListStatus()
+        XCTAssertEqual(source.calls, [], "no record")
+        XCTAssertEqual(settingReads, 0, "no record")
+
+        suppressDesktop2()
+        source.calls = []
+        settingReads = 0
+        _ = coordinator.windowListStatus()
+        XCTAssertEqual(source.calls, ["desktop 2"], "one record")
+        XCTAssertEqual(settingReads, 0, "one record")
+
+        source.calls = []
+        system.screenLocked = true
+        source.reads[2] = .off
+        _ = coordinator.windowListStatus()
+        XCTAssertEqual(source.calls, [], "locked")
+        system.screenLocked = false
+        source.reads[2] = .usable(Self.hotkey(2))
+        switchTo(2)
+        XCTAssertNil(plans.last?.hotkey, "nothing was seen while locked: still suppressed")
     }
 
     func testStatusLineReflectsArrivalsAndIneligibility() {

@@ -1179,24 +1179,69 @@ final class Coordinator {
             && !system.mouseButtonDown && system.input.completedMouseDrags == lastCompletedMouseDrags
     }
 
+    /// Manual and automatic availability, shared by `status()` and `windowListStatus()`. Not under the lock.
+    /// The reasons are text from the catalog, made only when asked for.
+    private struct Availability {
+        var trusted: Bool
+        var spaceObservation: Bool
+        /// Why manual arrangement is unavailable; nil when it is available.
+        var manualCause: AutoUnavailableCause?
+        var gate: AutoGate
+        var manual: Bool { manualCause == nil }
+        var manualReason: String {
+            switch manualCause {
+            case .accessibility: L(.coordinatorThePermissionIsRequired(AccessPane.name()))
+            case .spaceObservation: L(.coordinatorThisVersionOfMacOSDoes)
+            default: L(.coordinatorAvailable)
+            }
+        }
+        var autoCause: AutoUnavailableCause? { manualCause ?? gate.cause.map(AutoUnavailableCause.init) }
+        var autoAvailable: Bool { manual && gate.allowed }
+        var autoReason: String { manual ? gate.reason : manualReason }
+    }
+
+    private func availability() -> Availability {
+        let trusted = system.axTrusted
+        let spaceOK = system.spaceObservationAvailable
+        let manualCause: AutoUnavailableCause? = !trusted ? .accessibility : !spaceOK ? .spaceObservation : nil
+        return Availability(trusted: trusted, spaceObservation: spaceOK, manualCause: manualCause, gate: autoGate())
+    }
+
+    /// What the window list shows, read on each of its refreshes while it is shown: no login item, Desktop count, or Dock read.
+    /// Like `status()`, it starts the throttled background focus refresh (the CLI's `focusedWindow`), and it expires the shortcut
+    /// records it has (`expireRecordedShortcuts`).
+    func windowListStatus() -> WindowListStatus {
+        let available = availability()
+        if available.trusted { refreshFocusedWindow() } // takes the lock itself
+        expireRecordedShortcuts()
+        let autoReason = available.autoReason // catalog text, made outside the lock
+        let input = system.inputMode.rawValue
+        let paused = control.paused
+        let spaceKey = system.currentSpaceID().map(String.init) ?? "-"
+        lock.lock(); defer { lock.unlock() }
+        return WindowListStatus(
+            trusted: available.trusted, spaceObservation: available.spaceObservation, inputObservation: input,
+            manualAvailable: available.manual, autoAvailable: available.autoAvailable, autoReason: autoReason,
+            autoUnavailableCause: available.autoCause?.rawValue, configError: configError, lastResult: lastResult,
+            acceptsCommands: available.manual && !paused && running == nil, waiting: (waitingBySpace[spaceKey] ?? []).sorted())
+    }
+
     func status() -> AppStatus {
         let desktopShortcuts = desktopShortcutStatus() // read outside the lock (hotkeys and Space order)
         let arrows = arrowShortcutStates()
         let freshness = dockShortcutFreshness()
-        let trusted = system.axTrusted
+        let available = availability()
+        let trusted = available.trusted
         if trusted { refreshFocusedWindow() }
         lock.lock(); let focusedWindow = cachedFocusedWindow; lock.unlock()
-        let spaceOK = system.spaceObservationAvailable
+        let spaceOK = available.spaceObservation
         let paused = control.paused
         let busy = isBusy
-        var manual = true
-        var manualReason = L(.coordinatorAvailable)
-        var manualCause: AutoUnavailableCause?
-        if !trusted { manual = false; manualReason = L(.coordinatorThePermissionIsRequired(AccessPane.name())); manualCause = .accessibility }
-        else if !spaceOK { manual = false; manualReason = L(.coordinatorThisVersionOfMacOSDoes); manualCause = .spaceObservation }
-        let gate = autoGate()
-        let autoOK = manual && gate.allowed
-        let autoCause = manualCause ?? gate.cause.map(AutoUnavailableCause.init)
+        let manual = available.manual
+        let manualReason = available.manualReason
+        let gate = available.gate
+        let autoOK = available.autoAvailable
+        let autoCause = available.autoCause
         let spaceKey = system.currentSpaceID().map(String.init) ?? "-"
         let login = LoginItem.state() // SMAppService is queried outside the lock
         lock.lock()
@@ -1283,11 +1328,16 @@ final class Coordinator {
 
     // MARK: - Inspect (no writes)
 
-    func inspect(completion: @escaping (Inspection) -> Void) {
+    /// `wanted` is asked on the operations queue right before the snapshot; a read no longer wanted takes none and calls back nothing.
+    func inspect(wanted: @escaping () -> Bool = { true }, completion: @escaping (Inspection) -> Void) {
         queue.async { [self] in
+            guard wanted() else { return }
             let snap = system.snapshot()
             let ins = inspectSnapshot(snap)
-            DispatchQueue.main.async { completion(ins); self.onChange?() }
+            DispatchQueue.main.async {
+                guard wanted() else { return }
+                completion(ins); self.onChange?()
+            }
         }
     }
 
@@ -2582,6 +2632,19 @@ final class Coordinator {
             }
             lock.unlock()
         })
+    }
+
+    /// Rereads only the Desktop N and left/right settings that have a record and drops the records whose setting changed, as `status()` does.
+    /// No record: nothing is read. While the screen is locked, nothing is read and the records stay. No Dock read: a restarted Dock's records
+    /// no longer apply (they are keyed by its pid), and planning or `status()` forgets them. Main thread (the window list).
+    private func expireRecordedShortcuts() {
+        lock.lock(); let desktops = desktopHotkeys.recordedDesktops, arrows = desktopHotkeys.recordedArrows; lock.unlock()
+        guard !desktops.isEmpty || !arrows.isEmpty, let source = desktopShortcutSource, !system.screenLocked else { return }
+        let desktopReads = desktops.map { ($0, source.desktopShortcut($0)) }
+        let arrowReads = arrows.map { ($0, source.arrowShortcut(right: $0)) }
+        lock.lock(); defer { lock.unlock() }
+        for (desktop, read) in desktopReads { desktopHotkeys.observe(desktop: desktop, read) }
+        for (right, read) in arrowReads { desktopHotkeys.observe(right: right, read) }
     }
 
     /// Left and right states for `lazyspace status` and Settings (nil without Space observation).
