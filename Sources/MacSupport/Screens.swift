@@ -21,8 +21,13 @@ public enum Screens {
 
     /// Converts a Cocoa (bottom-left origin) rect to top-left origin.
     public static func topLeft(_ rect: CGRect) -> CGRect {
-        guard let primary = NSScreen.screens.first else { return rect }
-        let y = primary.frame.height - rect.maxY
+        topLeft(rect, primaryFrame: NSScreen.screens.first?.frame)
+    }
+
+    /// Converts with the menu-bar screen's frame (nil without a screen leaves the rect as it is).
+    static func topLeft(_ rect: CGRect, primaryFrame: CGRect?) -> CGRect {
+        guard let primaryFrame else { return rect }
+        let y = primaryFrame.height - rect.maxY
         return CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height)
     }
 
@@ -34,9 +39,12 @@ public enum Screens {
 
     /// Work area (without menu bar and Dock) of the display with the menu bar; the default when the display is unknown.
     /// Not `NSScreen.main`, which is the screen with the key window.
-    public static func primaryWorkArea() -> CGRect {
-        guard let s = NSScreen.screens.first else { return .zero }
-        return topLeft(s.visibleFrame)
+    public static func primaryWorkArea() -> CGRect { primaryWorkArea(in: NSScreen.screens) }
+
+    /// The same from one read of the screen list.
+    static func primaryWorkArea(in screens: [NSScreen]) -> CGRect {
+        guard let s = screens.first else { return .zero }
+        return topLeft(s.visibleFrame, primaryFrame: s.frame)
     }
 
     /// Work area of the display matching SkyLight's "Display Identifier" (the CGDisplay UUID string), or the main display.

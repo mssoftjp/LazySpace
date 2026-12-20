@@ -76,9 +76,17 @@ public final class MacWindowSystem: WindowSystem {
 
     /// Work area of the display showing the Space, or the main display if the Space is unknown.
     public func workArea(forSpace spaceID: UInt64?) -> CGRect {
-        guard let spaces, let spaceID else { return Screens.primaryWorkArea() }
-        let display = spaces.managedDisplays().first { $0.currentSpace == spaceID }?.display
-        return Screens.workArea(displayUUID: display)
+        let screens = NSScreen.screens
+        return Self.workArea(forSpace: spaceID, screenCount: screens.count, displays: spaces.map { observer in { observer.managedDisplays() } },
+                             primary: { Screens.primaryWorkArea(in: screens) }, display: { Screens.workArea(displayUUID: $0) })
+    }
+
+    /// With one screen or none, every answer from SkyLight's display list (matched, unknown, or empty) gives the menu-bar screen,
+    /// so the list is read only when several screens could show the Space.
+    static func workArea(forSpace spaceID: UInt64?, screenCount: Int, displays: (() -> [SpaceObserver.ManagedDisplay])?,
+                         primary: () -> CGRect, display: (String?) -> CGRect) -> CGRect {
+        guard screenCount > 1, let displays, let spaceID else { return primary() }
+        return display(displays().first { $0.currentSpace == spaceID }?.display)
     }
 
     public func currentWorkArea() -> CGRect { workArea(forSpace: currentSpaceID()) }
