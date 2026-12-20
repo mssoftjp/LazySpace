@@ -20,8 +20,11 @@ final class GridTests: XCTestCase {
 
     func testRowsHoldAtMostTheMaximumInOrder() {
         let w = ids(9)
-        for (columns, count, expected) in [(4, 4, [[1, 2, 3, 4]]), (4, 5, [[1, 2, 3, 4], [5]]), (4, 9, [[1, 2, 3, 4], [5, 6, 7, 8], [9]]),
-                                           (1, 5, [[1], [2], [3], [4], [5]]), (3, 2, [[1, 2]])] {
+        // The short row goes on top.
+        let cases: [(Int, Int, [[Int]])] = [(4, 4, [[1, 2, 3, 4]]), (4, 5, [[1], [2, 3, 4, 5]]), (4, 9, [[1], [2, 3, 4, 5], [6, 7, 8, 9]]),
+                                           (1, 5, [[1], [2], [3], [4], [5]]), (3, 2, [[1, 2]]), (2, 3, [[1], [2, 3]]), (2, 5, [[1], [2, 3], [4, 5]]),
+                                           (3, 5, [[1, 2], [3, 4, 5]]), (3, 7, [[1], [2, 3, 4], [5, 6, 7]])]
+        for (columns, count, expected) in cases {
             guard case .fits(let plan) = Planner.initial(for: Array(w.prefix(count)), in: area, constraints: [:], options: options(columns))
             else { return XCTFail("\(columns) \(count)") }
             XCTAssertEqual(rows(plan), expected.map { $0.map { WindowID(UInt32($0)) } }, "\(columns) \(count)")
@@ -62,29 +65,32 @@ final class GridTests: XCTestCase {
         XCTAssertEqual(plan.layout.gridRows?.rows, [w])
     }
 
-    func testWrappingAgainKeepsSharesWhereRowsMatch() {
-        let w = ids(6)
+    func testBuildingAgainKeepsSharesWhereRowsMatch() {
+        let w = ids(9)
         var custom = Planner.gridLayout(Array(w.prefix(5)), columns: 3)
         custom = custom.replacingRoot(.split(.vertical, children: [
-            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.3, 0.2]),
-            .split(.horizontal, children: [.leaf(w[3]), .leaf(w[4])], ratios: [0.7, 0.3]),
-        ], ratios: [0.6, 0.4]))
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1])], ratios: [0.7, 0.3]),
+            .split(.horizontal, children: [.leaf(w[2]), .leaf(w[3]), .leaf(w[4])], ratios: [0.5, 0.3, 0.2]),
+        ], ratios: [0.4, 0.6]))
         // The same windows in the same rows: the layout itself, so a second arrangement changes nothing.
         XCTAssertEqual(Planner.gridLayout(Array(w.prefix(5)), columns: 3, keeping: custom), custom.marked(automaticShape: true))
-        // A sixth window: the first row and the column keep their shares; the second row now holds three and is even.
-        let grown = Planner.gridLayout(w, columns: 3, keeping: custom)
-        XCTAssertEqual(grown.gridRows?.rowRatios, [[0.5, 0.3, 0.2], [1.0 / 3, 1.0 / 3, 1.0 / 3]])
-        XCTAssertEqual(grown.gridRows?.columnRatios, [0.6, 0.4])
-        XCTAssertTrue(grown.automaticShape)
-        // Four windows wrap into two rows of two: the first row now holds two of three and is even; the second still holds two and keeps its shares.
-        let shrunk = Planner.gridLayout(Array(w.prefix(4)), columns: 2, keeping: custom)
-        XCTAssertEqual(shrunk.gridRows?.rowRatios, [[0.5, 0.5], [0.7, 0.3]])
-        XCTAssertEqual(shrunk.gridRows?.columnRatios, [0.6, 0.4])
+        // A row holding the same windows keeps its shares wherever it is; the rows keep theirs while there are as many.
+        let joined = Planner.gridLayout([w[8], w[0], w[1]], columns: 2, keeping: custom)
+        XCTAssertEqual(joined.gridRows?.rows, [[w[8]], [w[0], w[1]]])
+        XCTAssertEqual(joined.gridRows?.rowRatios, [[1], [0.7, 0.3]])
+        XCTAssertEqual(joined.gridRows?.columnRatios, [0.4, 0.6])
+        XCTAssertTrue(joined.automaticShape)
+        // Other rows are even.
+        let grown = Planner.gridLayout(Array(w.prefix(6)), columns: 3, keeping: custom)
+        let third: Double = 1.0 / 3
+        XCTAssertEqual(grown.gridRows?.rowRatios, [[third, third, third], [third, third, third]])
+        XCTAssertEqual(grown.gridRows?.columnRatios, [0.4, 0.6])
     }
 
     func testAutomaticShapeIsSavedOnlyWhenSetAndStructuralEditsClearIt() throws {
         let w = ids(3)
         let grid = Planner.gridLayout(w, columns: 2)
+        XCTAssertEqual(grid.gridRows?.rows, [[w[0]], [w[1], w[2]]])
         XCTAssertTrue(grid.automaticShape)
         let data = try JSONEncoder().encode(grid)
         XCTAssertEqual(try JSONDecoder().decode(Layout.self, from: data), grid)
@@ -93,30 +99,14 @@ final class GridTests: XCTestCase {
         XCTAssertFalse(try JSONDecoder().decode(Layout.self, from: plain).automaticShape, "a layout saved before the mark is a custom one")
         // Keeping the structure keeps the mark.
         XCTAssertTrue(LayoutEdit.swap(w[0], w[2], in: grid).automaticShape)
-        XCTAssertTrue(LayoutEdit.resize(w[0], axis: .horizontal, by: 0.1, in: grid)?.automaticShape == true)
-        XCTAssertTrue(LayoutEdit.move(w[0], toward: w[1], direction: .right, in: grid).automaticShape)
+        XCTAssertTrue(LayoutEdit.resize(w[1], axis: .horizontal, by: 0.1, in: grid)?.automaticShape == true)
+        XCTAssertTrue(LayoutEdit.move(w[1], toward: w[2], direction: .right, in: grid).automaticShape)
         XCTAssertTrue(grid.removing([w[2]]).automaticShape)
         // Changing it clears the mark.
         XCTAssertFalse(LayoutEdit.join(w[2], with: w[0], direction: .up, in: grid).automaticShape)
-        XCTAssertFalse(LayoutEdit.move(w[2], toward: w[1], direction: .up, in: grid).automaticShape)
+        XCTAssertFalse(LayoutEdit.move(w[1], toward: w[0], direction: .up, in: grid).automaticShape)
         XCTAssertFalse(LayoutEdit.toggleOrientation(of: w[0], in: grid)?.automaticShape ?? true)
         XCTAssertFalse(LayoutEdit.toggleAccordion(of: w[0], in: grid)?.automaticShape ?? true)
-    }
-
-    func testReturningInOrderGoesAfterTheWindowBeforeIt() {
-        let w = ids(6)
-        let home = Planner.gridLayout(w, columns: 3)
-        // w2 left; the rest wrapped to [1 3 4][5 6]. Its old split is gone, its place in the order is not.
-        let current = Planner.gridLayout(home.windowIDs.filter { $0 != w[1] }, columns: 3)
-        let back = current.returning(w[1], home: home, inOrder: true)
-        XCTAssertEqual(back.windowIDs, w)
-        // The last window alone in its row: after the window before it.
-        let tail = Planner.gridLayout(Array(w.prefix(4)), columns: 3)
-        let lastBack = Planner.gridLayout(Array(w.prefix(3)), columns: 3).returning(w[3], home: tail, inOrder: true)
-        XCTAssertEqual(lastBack.windowIDs, Array(w.prefix(4)))
-        // The first window, with the one before it gone too: before the window after it.
-        let first = Planner.gridLayout(Array(w[2...]), columns: 3).returning(w[0], home: home, inOrder: true)
-        XCTAssertEqual(first.windowIDs, [w[0]] + Array(w[2...]))
     }
 
     /// A home from a custom layout is not taken back whole into the grid an explicit arrangement made since (and the other way round): the
@@ -125,11 +115,13 @@ final class GridTests: XCTestCase {
         let a = WindowID(1), b = WindowID(2)
         let custom = Layout(root: .split(.vertical, children: [.leaf(a), .leaf(b)], ratios: [0.3, 0.7]))
         let grid = Planner.gridLayout([a], columns: 2)
-        let back = grid.returning(b, home: custom, inOrder: true, grid: true)
+        let room = GridRoom(columns: 2) { _ in true }
+        // The custom split does not come back: the window joins the grid as a new window does.
+        let back = grid.returning(b, home: custom, room: room, grid: true)
         XCTAssertTrue(back.automaticShape)
         XCTAssertEqual(back.gridRows?.rows, [[a, b]])
-        XCTAssertEqual(back.returning([b], home: custom, inOrder: true, grid: true), back, "already back")
-        XCTAssertTrue(grid.returning([b], home: custom, inOrder: true, grid: true).automaticShape)
+        XCTAssertEqual(back.returning([b], home: custom, room: room, grid: true), back, "already back")
+        XCTAssertTrue(grid.returning([b], home: custom, room: room, grid: true).automaticShape)
         // A custom layout made since does not take back a grid home whole either.
         let gridHome = Planner.gridLayout([a, b], columns: 1)
         let edited = Layout(root: .leaf(a))
@@ -150,5 +142,193 @@ final class GridTests: XCTestCase {
         XCTAssertEqual(grid.appending(w[4]).windowIDs, w)
         XCTAssertTrue(grid.appending(w[4]).automaticShape)
         XCTAssertEqual(Layout(root: nil).appending(w[0]).windowIDs, [w[0]])
+    }
+
+    // MARK: Windows joining and leaving an automatic grid
+
+    /// Room for every window: only the column count limits a row.
+    func id(_ n: Int) -> WindowID { WindowID(UInt32(n)) }
+
+    func room(_ columns: Int) -> GridRoom { GridRoom(columns: columns) { _ in true } }
+
+    /// The grid of these rows with even shares.
+    func grid(_ rows: [[Int]]) -> Layout {
+        let ids = rows.map { $0.map { WindowID(UInt32($0)) } }
+        let nodes: [LayoutNode] = ids.map { $0.count == 1 ? .leaf($0[0]) : .split(.horizontal, children: $0.map { .leaf($0) }, ratios: Array(repeating: 1 / Double($0.count), count: $0.count)) }
+        let root: LayoutNode = nodes.count == 1 ? nodes[0] : .split(.vertical, children: nodes, ratios: Array(repeating: 1 / Double(nodes.count), count: nodes.count))
+        return Layout(root: root, automaticShape: true)
+    }
+
+    func rows(_ layout: Layout) -> [[Int]]? { layout.gridRows?.rows.map { $0.map { Int($0.raw) } } }
+
+    /// AB → C/AB → CD/AB → E/CD/AB with N 2: beside the focused window when its row has room, else a new row on top.
+    func testANewWindowJoinsTheFocusedRowWhenItHasRoomElseANewTopRow() {
+        var layout = grid([[1, 2]])
+        layout = layout.gridAdding(id(3), beside: id(1), atEnd: false, room: room(2))
+        XCTAssertEqual(rows(layout), [[3], [1, 2]])
+        XCTAssertEqual(layout.gridRows?.columnRatios, [0.5, 0.5])
+        layout = layout.gridAdding(id(4), beside: id(3), atEnd: false, room: room(2))
+        XCTAssertEqual(rows(layout), [[3, 4], [1, 2]])
+        layout = layout.gridAdding(id(5), beside: id(4), atEnd: false, room: room(2))
+        XCTAssertEqual(rows(layout), [[5], [3, 4], [1, 2]])
+        XCTAssertTrue(layout.automaticShape)
+        // Beside the focused window, not at the end of its row.
+        XCTAssertEqual(rows(grid([[1, 2], [3, 4, 5]]).gridAdding(id(6), beside: id(1), atEnd: false, room: room(3))), [[1, 6, 2], [3, 4, 5]])
+    }
+
+    /// The focused row is full: the row with the fewest windows that has room, the lower one on a tie; no focused window is the same.
+    func testWithTheFocusedRowFullTheEmptiestRowWithRoomTakesIt() {
+        XCTAssertEqual(rows(grid([[1, 2], [3], [4, 5, 6]]).gridAdding(id(7), beside: id(4), atEnd: false, room: room(3))), [[1, 2], [3, 7], [4, 5, 6]])
+        XCTAssertEqual(rows(grid([[1, 2], [3, 4], [5, 6, 7]]).gridAdding(id(8), beside: id(5), atEnd: false, room: room(3))), [[1, 2], [3, 4, 8], [5, 6, 7]])
+        XCTAssertEqual(rows(grid([[1], [2, 3]]).gridAdding(id(4), beside: nil, atEnd: false, room: room(2))), [[1, 4], [2, 3]])
+        XCTAssertEqual(rows(Layout(root: nil).gridAdding(id(1), beside: nil, atEnd: false, room: room(2))), [[1]])
+    }
+
+    /// Room is the room the windows actually have: a row that would no longer hold its windows side by side takes none.
+    func testARowWithoutRoomForTheMinimumsTakesNoWindow() {
+        let roomy = GridRoom(columns: 3) { ($0.gridRows?.rows.map(\.count).max() ?? 0) <= 2 }
+        XCTAssertEqual(rows(grid([[1, 2]]).gridAdding(id(3), beside: id(1), atEnd: false, room: roomy)), [[3], [1, 2]])
+        XCTAssertEqual(rows(grid([[1, 2]]).gridAdding(id(3), beside: id(1), atEnd: true, room: roomy)), [[1, 2], [3]])
+    }
+
+    /// `end`: the true end of the layout, a new row at the bottom when the bottom row is full.
+    func testAtTheEndANewWindowEndsTheBottomRow() {
+        var layout = grid([[1, 2]])
+        layout = layout.gridAdding(id(3), beside: id(1), atEnd: true, room: room(2))
+        XCTAssertEqual(rows(layout), [[1, 2], [3]])
+        layout = layout.gridAdding(id(4), beside: id(1), atEnd: true, room: room(2))
+        XCTAssertEqual(rows(layout), [[1, 2], [3, 4]])
+        XCTAssertEqual(layout.windowIDs.last, id(4))
+    }
+
+    /// A window leaves its row and the others keep their shares; nothing slides between rows.
+    func testAWindowLeavesOnlyItsRow() {
+        let layout = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(id(1)), .leaf(id(2)), .leaf(id(3))], ratios: [0.5, 0.25, 0.25]),
+            .split(.horizontal, children: [.leaf(id(4)), .leaf(id(5))], ratios: [0.6, 0.4]),
+        ], ratios: [0.4, 0.6]), automaticShape: true)
+        let pruned = layout.gridRemoving([id(2)], room: room(3))
+        XCTAssertEqual(rows(pruned), [[1, 3], [4, 5]])
+        XCTAssertEqual(pruned.gridRows?.rowRatios[0][0] ?? 0, 2.0 / 3, accuracy: 1e-9)
+        XCTAssertEqual(pruned.gridRows?.rowRatios[1], [0.6, 0.4])
+        XCTAssertEqual(pruned.gridRows?.columnRatios, [0.4, 0.6])
+        // AB/CD less D is AB/C: no row holds a single window to move.
+        XCTAssertEqual(rows(grid([[1, 2], [3, 4]]).gridRemoving([id(4)], room: room(2))), [[1, 2], [3]])
+        // An emptied row goes.
+        XCTAssertEqual(rows(grid([[1], [2, 3]]).gridRemoving([id(1)], room: room(2))), [[2, 3]])
+    }
+
+    /// One window leaving a row of two or more: a window alone in another row takes its slot and share (E/AB/CD less C is AB/ED).
+    func testASingleWindowMovesIntoTheSlotLeft() {
+        let e = 5
+        let layout = Layout(root: .split(.vertical, children: [
+            .leaf(id(e)),
+            .split(.horizontal, children: [.leaf(id(1)), .leaf(id(2))], ratios: [0.5, 0.5]),
+            .split(.horizontal, children: [.leaf(id(3)), .leaf(id(4))], ratios: [0.6, 0.4]),
+        ], ratios: [0.2, 0.4, 0.4]), automaticShape: true)
+        let moved = layout.gridRemoving([id(3)], room: room(2))
+        XCTAssertEqual(rows(moved), [[1, 2], [e, 4]], "D stays on the right")
+        XCTAssertEqual(moved.gridRows?.rowRatios[1], [0.6, 0.4])
+        XCTAssertEqual(moved.gridRows?.columnRatios, [0.5, 0.5])
+        XCTAssertTrue(moved.automaticShape)
+        // Three columns and the singleton row below: A/BCD/EFG less F is BCD/EAG; AB/CD/E less A is EB/CD.
+        XCTAssertEqual(rows(grid([[1], [2, 3, 4], [5, 6, 7]]).gridRemoving([id(6)], room: room(3))), [[2, 3, 4], [5, 1, 7]])
+        XCTAssertEqual(rows(grid([[1, 2], [3, 4], [5]]).gridRemoving([id(1)], room: room(2))), [[5, 2], [3, 4]])
+        // A/BC less B: the two left share one row.
+        XCTAssertEqual(rows(grid([[1], [2, 3]]).gridRemoving([id(2)], room: room(2))), [[1, 3]])
+        // Several single rows: the topmost moves.
+        XCTAssertEqual(rows(grid([[1], [2], [3, 4]]).gridRemoving([id(3)], room: room(2))), [[2], [1, 4]])
+    }
+
+    /// The exception applies only when it fits without folding, only to one window leaving, and only with `room`.
+    func testWindowsLeavingTogetherOrWithoutRoomAreOnlyRemoved() {
+        let layout = grid([[5], [1, 2], [3, 4]])
+        XCTAssertEqual(rows(layout.gridRemoving([id(3)], room: GridRoom(columns: 2) { _ in false })), [[5], [1, 2], [4]])
+        XCTAssertEqual(rows(layout.gridRemoving([id(3), id(1)], room: room(2))), [[5], [2], [4]])
+        XCTAssertEqual(rows(layout.gridRemoving([id(3)], room: nil)), [[5], [1, 2], [4]])
+        XCTAssertEqual(rows(layout.gridRemoving([id(5)], room: room(2))), [[1, 2], [3, 4]], "a single window leaving its own row")
+    }
+
+    /// A window returning within the departure memory takes its home back whole after the single window moved into its slot, and the plain
+    /// removal is recognized too.
+    func testAReturningWindowUndoesTheMove() {
+        let home = Layout(root: .split(.vertical, children: [
+            .leaf(id(5)),
+            .split(.horizontal, children: [.leaf(id(1)), .leaf(id(2))], ratios: [0.5, 0.5]),
+            .split(.horizontal, children: [.leaf(id(3)), .leaf(id(4))], ratios: [0.6, 0.4]),
+        ], ratios: [0.2, 0.4, 0.4]), automaticShape: true)
+        let moved = home.gridRemoving([id(3)], room: room(2))
+        XCTAssertEqual(moved.returning(id(3), home: home, room: room(2), grid: true), home)
+        XCTAssertEqual(moved.returning([id(3)], home: home, room: room(2), grid: true), home)
+        let plain = grid([[1, 2], [3, 4]])
+        XCTAssertEqual(plain.gridRemoving([id(4)], room: room(2)).returning(id(4), home: plain, room: room(2), grid: true), plain)
+    }
+
+    /// When the layout changed meanwhile, a returning window goes beside its old neighbor if that row has room, into a row of its own where it
+    /// was alone, and otherwise where a new window goes: a full row does not take it.
+    func testAReturningWindowGoesWhereThereIsRoomWhenTheLayoutChanged() {
+        let home = grid([[5], [1, 2], [3, 4]])
+        // C left (E moved into its slot) and F joined on top; D's row is full, so C joins F's row.
+        let current = home.gridRemoving([id(3)], room: room(2)).gridAdding(id(6), beside: nil, atEnd: false, room: room(2))
+        XCTAssertEqual(rows(current), [[6], [1, 2], [5, 4]])
+        XCTAssertEqual(rows(current.returning(id(3), home: home, room: room(2), grid: true)), [[6, 3], [1, 2], [5, 4]])
+        // D left, then B's share changed: D goes back beside C.
+        let edited = Layout(root: .split(.vertical, children: [
+            .leaf(id(5)), .split(.horizontal, children: [.leaf(id(1)), .leaf(id(2))], ratios: [0.8, 0.2]), .leaf(id(3)),
+        ], ratios: [0.2, 0.4, 0.4]), automaticShape: true)
+        XCTAssertEqual(rows(edited.returning(id(4), home: home, room: room(2), grid: true)), [[5], [1, 2], [3, 4]])
+        XCTAssertEqual(edited.returning(id(4), home: home, room: room(2), grid: true).gridRows?.rowRatios[1], [0.8, 0.2], "the edit stays")
+        // E was alone above AB: a row of its own above AB again.
+        let shrunk = grid([[1, 2], [3, 4], [6]])
+        XCTAssertEqual(rows(shrunk.returning(id(5), home: home, room: room(2), grid: true)), [[5], [1, 2], [3, 4], [6]])
+        // Two windows of one home come back together.
+        XCTAssertEqual(grid([[5], [1, 2]]).returning([id(3), id(4)], home: home, room: room(2), grid: true), home)
+    }
+
+    /// `GridJoin` places only the windows the arrangement tiles: returning windows of one home first, those still away (not back yet, or not
+    /// tiled now) left out of the home; then new windows, each beside the one before it, skipping any not tiled.
+    func testAJoinPlacesOnlyTheWindowsTiledAndCountsTheOthersAway() {
+        let home = grid([[5], [1, 2], [3, 4]])
+        let left = grid([[5], [1, 2]])
+        // C and D left together; both come back now, but D is not tiled: C takes its own row back, without D.
+        let back = GridJoin(returns: [.init(home: home, ids: [id(3), id(4)])], anchor: nil, atEnd: false)
+        XCTAssertEqual(rows(back.place(into: left, eligible: [id(5), id(1), id(2), id(3)], room: room(2))), [[5], [1, 2], [3]])
+        // Only C comes back; D is still away.
+        let one = GridJoin(returns: [.init(home: home, ids: [id(3)], away: [id(4)])], anchor: nil, atEnd: false)
+        let c = one.place(into: left, eligible: [id(5), id(1), id(2), id(3)], room: room(2))
+        XCTAssertEqual(rows(c), [[5], [1, 2], [3]])
+        XCTAssertEqual(GridJoin(returns: [.init(home: home, ids: [id(4)])], anchor: nil, atEnd: false)
+            .place(into: c, eligible: [id(5), id(1), id(2), id(3), id(4)], room: room(2)), home)
+        // X and Y beside A, X not tiled: Y beside A.
+        let new = GridJoin(added: [id(6), id(7)], anchor: id(5), atEnd: false)
+        XCTAssertEqual(rows(new.place(into: left, eligible: [id(5), id(1), id(2), id(7)], room: room(2))), [[5, 7], [1, 2]])
+    }
+
+    /// A home taken back whole keeps the shares of rows that did not change meanwhile, a small edit included: AB set to 51:49 after C left
+    /// E/AB/CD (AB/ED) stays 51:49 when C comes back; a share that only differs by rounding comes back as it is too.
+    func testAHomeTakenBackKeepsTheSharesOfRowsThatDidNotChange() {
+        let home = grid([[5], [1, 2], [3, 4]])
+        let moved = home.gridRemoving([id(3)], room: room(2))
+        XCTAssertEqual(rows(moved), [[1, 2], [5, 4]])
+        for share in [0.51, 0.5004] {
+            let edited = Layout(root: .split(.vertical, children: [
+                .split(.horizontal, children: [.leaf(id(1)), .leaf(id(2))], ratios: [share, 1 - share]),
+                .split(.horizontal, children: [.leaf(id(5)), .leaf(id(4))], ratios: [0.5, 0.5]),
+            ], ratios: [0.5, 0.5]), automaticShape: true)
+            let back = edited.returning(id(3), home: home, room: room(2), grid: true)
+            XCTAssertEqual(rows(back), [[5], [1, 2], [3, 4]], "\(share)")
+            XCTAssertEqual(back.gridRows?.rowRatios[1] ?? [], [share, 1 - share], "\(share)")
+        }
+        // Nothing changed: the home itself.
+        XCTAssertEqual(moved.returning(id(3), home: home, room: room(2), grid: true), home)
+        // A row the window comes back to keeps the shares its other windows have among themselves: ABC less B with A:C set to 51:49.
+        let three = grid([[1, 2, 3]])
+        let ac = Layout(root: .split(.horizontal, children: [.leaf(id(1)), .leaf(id(3))], ratios: [0.51, 0.49]), automaticShape: true)
+        let abc = ac.returning(id(2), home: three, room: room(3), grid: true)
+        XCTAssertEqual(rows(abc), [[1, 2, 3]])
+        let shares = abc.gridRows?.rowRatios[0] ?? []
+        XCTAssertEqual(shares[1], 1.0 / 3, accuracy: 1e-9)
+        XCTAssertEqual(shares[0] / shares[2], 0.51 / 0.49, accuracy: 1e-9)
+        XCTAssertEqual(three.removing([id(2)]).returning(id(2), home: three, room: room(3), grid: true), three)
     }
 }

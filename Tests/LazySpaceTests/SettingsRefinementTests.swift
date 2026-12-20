@@ -321,9 +321,9 @@ final class SettingsRefinementTests: XCTestCase {
     func testMaximumWindowsPerRowShowsItsExplanationUnderThePopup() throws {
         for (language, code, label, automatic, explanation) in [
             (Language.english, "en", "Maximum windows per row:", "Automatic",
-             "Windows beyond this number go to the next row."),
+             "Windows beyond this number go to another row."),
             (.japanese, "ja", "横に並べるウインドウの最大数：", "自動",
-             "指定した数を超えると、次の行に並べます。"),
+             "指定した数を超えると、別の行に並べます。"),
         ] {
             var config = Config()
             config.language = code

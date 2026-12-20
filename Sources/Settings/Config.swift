@@ -564,7 +564,7 @@ public struct Config: Equatable, Codable {
         focus-after-close = true       # After closing the focused window, focus a nearby window if no window in this Space has focus
         show-shortcut-guide = true     # Show shortcuts after the modifier keys of a shortcut are held for about 0.8 seconds. false hides only that display; shortcuts still work.
         limit-window-width = false     # Limit each tiled window to twice the full height of its display, subject to its minimum width
-        max-columns = "auto"           # Most windows in a row: "auto" or 1–10. Windows beyond it go to the next row. Applies from the next arrangement
+        max-columns = "auto"           # Most windows in a row: "auto" or 1–10. Windows beyond it go to another row. Applies from the next arrangement
         place-dialogs-beside = false   # After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest. Its size does not change
         follow-moved-window = false    # After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line needs --follow either way
 

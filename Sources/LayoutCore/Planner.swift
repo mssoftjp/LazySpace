@@ -97,7 +97,7 @@ public struct PlannerOptions: Equatable {
     /// With `limitWindowWidth`, a tiled window is at most twice this wide: the full logical height of the display the area is on (points),
     /// never the work area's or a tile's. 0 means unknown, and then nothing is limited. Set by whoever knows the display, not by `Config`.
     public var screenHeight: Double = 0
-    /// `max-columns`: at most this many windows to a row, in their order, then the next row; nil keeps the first layout's rows above.
+    /// `max-columns`: at most this many windows to a row (`gridRows` for a whole grid, `Layout.gridAdding` for a window joining one); nil keeps the first layout's rows above.
     public var maxColumns: Int? = nil
     /// Width reserved on the right for the dialog region (region plus gap); 0 for none.
     public var reservedRight: Double = 0
@@ -326,13 +326,23 @@ public enum Planner {
         }
     }
 
-    /// Rows of at most `columns` windows in this order, left to right and then down; every row divides its own width evenly, the last included,
-    /// and the rows divide the height evenly. With `previous`, a row holding as many windows as the same row there keeps that row's shares,
-    /// the rows keep their shares when there are as many rows, and the short heights stay only when every row is unchanged; a grid that matches
-    /// `previous` window for window is `previous` itself, so wrapping again never changes a layout that needs no change.
-    public static func gridLayout(_ ids: [WindowID], columns: Int, keeping previous: Layout? = nil) -> Layout {
+    /// The rows the grid of these windows takes with this many columns: in their order, left to right and top to bottom, with the short row on
+    /// top. Every row but the first holds `columns`, and the first holds the rest (with 2 columns, three windows are 1 + 2; with 3, seven are
+    /// 1 + 3 + 3).
+    public static func gridRows(_ ids: [WindowID], columns: Int) -> [[WindowID]] {
         let columns = max(1, columns)
-        let rows = stride(from: 0, to: ids.count, by: columns).map { Array(ids[$0..<min($0 + columns, ids.count)]) }
+        let first = ids.count % columns
+        var rows: [[WindowID]] = first > 0 ? [Array(ids.prefix(first))] : []
+        rows += stride(from: first, to: ids.count, by: columns).map { Array(ids[$0..<min($0 + columns, ids.count)]) }
+        return rows
+    }
+
+    /// The grid of these windows (`gridRows`); every row divides its own width evenly and the rows divide the height evenly. With `previous`,
+    /// a row holding the same windows as a row there keeps that row's shares, the rows keep their shares when there are as many rows, and the
+    /// short heights stay only when every row is unchanged; a grid that matches `previous` window for window is `previous` itself, so building
+    /// it again never changes a layout that needs no change.
+    public static func gridLayout(_ ids: [WindowID], columns: Int, keeping previous: Layout? = nil) -> Layout {
+        let rows = gridRows(ids, columns: columns)
         guard !rows.isEmpty else { return Layout(root: nil) }
         let old = previous?.gridRows
         if let previous, let old, old.rows == rows { return previous.marked(automaticShape: true) }
@@ -340,7 +350,7 @@ public enum Planner {
         func row(_ index: Int) -> LayoutNode {
             let members = rows[index]
             if members.count == 1 { return .leaf(members[0]) }
-            let kept = old.flatMap { $0.rows.indices.contains(index) && $0.rows[index].count == members.count ? $0.rowRatios[index] : nil }
+            let kept = old.flatMap { old in old.rows.firstIndex(of: members).map { old.rowRatios[$0] } }
             return .split(.horizontal, children: members.map { .leaf($0) }, ratios: kept ?? even(members.count))
         }
         let sameRows = old.map { $0.rows.map(\.count) == rows.map(\.count) } ?? false

@@ -627,7 +627,8 @@ final class Coordinator {
         var home: Layout
         var at: Date
     }
-    private var departures: [WindowID: Departure] = [:]
+    /// By Space, then window: a window leaving one Space's layout never replaces where it was on another.
+    private var departures: [String: [WindowID: Departure]] = [:]
     private var lastWorkAreas: [CGRect]?
     /// When the display setup (work areas of all displays) last changed. Operations queue.
     private var displayChangedAt = Date.distantPast
@@ -1516,6 +1517,7 @@ final class Coordinator {
                  region: RegionApply? = nil,
                  followsUserCommand: Bool = false,
                  unanswered: ArrangeOperation.UnansweredPolicy = .arrangeAround,
+                 gridJoin: GridJoin? = nil,
                  completion: ((OperationResult) -> Void)? = nil) -> Accept {
         // Continuations of a user command (rewriting the accordion to follow a focus move) skip the automatic-arrangement gate.
         let automatic = kind.hasPrefix("auto-") && !followsUserCommand
@@ -1585,6 +1587,10 @@ final class Coordinator {
         }
         if addingOnly { op.notAllowedReason = L(.coordinatorAddOneWaitingWindowAdds) }
         op.shapeRule = Self.shapeRule(kind: kind)
+        op.newWindowsAtEnd = config.newWindowPlacement == .end
+        // Any automatic arrangement that completes ends a pending display or launch fit, so each one of them takes the grid's count that fits now.
+        op.recountsGrid = op.shapeRule == .follow && displayRefitPending.contains(spaceKey)
+        op.gridJoin = gridJoin
         op.dialogPlacements = region?.placements ?? []
         op.appliesRegion = region != nil
         if followsAutomatic {
@@ -1682,6 +1688,11 @@ final class Coordinator {
                     let left = before.windowIDs.filter { !layout.windowIDs.contains($0) }
                     rememberDeparturesLocked(left, spaceKey: key)
                     reclaimedWindows.formUnion(left)
+                }
+                // A hidden Space, or one another display shows, drops the windows that went to another Space (held out): remembered there with
+                // the layout before, now that it is committed, so they return to their place.
+                if kind == "auto-refit-hidden" || kind == "auto-arrive-shown", let before = state.layouts[key] {
+                    rememberDeparturesLocked(before.windowIDs.filter { heldOut[$0] != nil && !layout.windowIDs.contains($0) }, spaceKey: key)
                 }
                 reclaimedWindows.subtract(layout.windowIDs)
                 state.layouts[key] = layout
@@ -1793,8 +1804,8 @@ final class Coordinator {
         return .keep
     }
 
-    /// Whether `max-columns` wraps this layout again after windows join or leave (`ShapeRule.follow`), so windows go by their place in the order.
-    private func wrapsAgainLocked(_ layout: Layout) -> Bool { config.plannerOptions.maxColumns != nil && layout.automaticShape }
+    /// Whether this layout is an automatic `max-columns` grid that windows join and leave in place (`ShapeRule.follow`).
+    private func joinsGridLocked(_ layout: Layout) -> Bool { config.plannerOptions.maxColumns != nil && layout.automaticShape }
 
     /// Used by tests to insert given windows beside the last managed window. The product's automatic decisions do not call it.
     func integrateProtected(_ ids: [WindowID]) {
@@ -1893,26 +1904,31 @@ final class Coordinator {
         let authorization = authorization ?? OperationAuthorization(system: system, control: control)
         lock.lock()
         let placement = config.newWindowPlacement
-        // A window coming back (its app shown again, or restored from the Dock) returns to its place even when no managed window was in front.
-        let returning = ids.contains { departures[$0].map { departureClock().timeIntervalSince($0.at) < Self.departureMemory } ?? false }
+        let spaceKey = system.currentSpaceID().map(String.init) ?? "-"
+        // A window coming back to this Space (its app shown again, or restored from the Dock) returns to its place even when no managed window
+        // was in front.
+        let returns = returnsLocked(ids, spaceKey: spaceKey)
+        let returning = !returns.isEmpty
         // With `max-columns`, a returning window goes back to its place with `end` too, in the grid and in a custom layout; only new windows go
         // to the end. Without it, `end` stays as it was.
-        let returnsWithEnd = returning && config.plannerOptions.maxColumns != nil
+        let grid = config.plannerOptions.maxColumns != nil
+        let returnsWithEnd = returning && grid
         lock.unlock()
         let beside = placement == .besideFocused
         guard beside ? anchor != nil || floated != nil || returning : returnsWithEnd else {
             return arrange(source: "auto", kind: "auto-integrate", ignoreZoom: true, adding: Set(ids), authorization: authorization, unanswered: unanswered)
         }
+        // An automatic grid, or an emptied layout, takes them by one rule in the arrangement, which knows which windows it tiles and what fits
+        // (`GridJoin`): returning windows by their homes first, then new ones beside the focused window, or with `end` at the grid's true end.
+        let back = Set(returns.flatMap(\.ids))
+        let gridJoin = grid ? GridJoin(returns: returns, added: ids.sorted().filter { !back.contains($0) }, anchor: beside ? anchor : nil, atEnd: !beside) : nil
         let transform: ArrangeOperation.Transform = { [weak self] current, rects, shape in
             guard let self else { return nil }
             self.lock.lock()
             let need = self.config.preferredMinimum
             let spaceKey = self.system.currentSpaceID().map(String.init) ?? "-"
             let home = floated.flatMap { id in (self.state.floatHomes[spaceKey] ?? []).first { $0.id == id }?.layout }
-            let remembered = self.departures
-            // Rows `max-columns` wraps again take windows by their order: nothing stacks into leftover height, and a returning window goes
-            // after the window before it.
-            let inOrder = self.wrapsAgainLocked(current)
+            let remembered = self.departures[spaceKey] ?? [:]
             let grid = self.config.plannerOptions.maxColumns != nil
             self.lock.unlock()
             let area = self.system.currentWorkArea()
@@ -1930,10 +1946,10 @@ final class Coordinator {
                 let home = remembered[id]!.home
                 if let i = homes.firstIndex(where: { $0.home == home }) { homes[i].ids.append(id) } else { homes.append((home, [id])) }
             }
-            for group in homes { layout = layout.returning(group.ids, home: group.home, inOrder: inOrder, grid: grid) }
+            for group in homes { layout = layout.returning(group.ids, home: group.home, grid: grid) }
             for id in ids.sorted() where !layout.windowIDs.contains(id) {
                 // The host is chosen in the shape: no window of an accordion (folded or not) hosts. Windows added above are not in it yet.
-                if !inOrder, let host = shape.unusedStackHost(rects: rects, area: area, need: need), layout.windowIDs.contains(host.id) {
+                if let host = shape.unusedStackHost(rects: rects, area: area, need: need), layout.windowIDs.contains(host.id) {
                     layout = layout.inserting(id, stackingBelow: host.id, hostHeight: host.usedHeight, unusedHeight: host.unusedHeight)
                 } else if let inPlaceOf, let home {
                     layout = layout.inserting(id, inPlaceOf: inPlaceOf, home: home)
@@ -1941,21 +1957,46 @@ final class Coordinator {
                     layout = layout.inserting(id, beside: besideID)
                     target = id
                 } else {
-                    // The grid's true end, after the windows added before it, not the row with the fewest windows.
-                    layout = inOrder ? layout.appending(id) : layout.inserting(id)
+                    layout = layout.inserting(id)
                 }
             }
             return layout
         }
-        return arrange(source: "auto", kind: "auto-integrate", transform: transform, ignoreZoom: true, adding: Set(ids), authorization: authorization, unanswered: unanswered)
+        return arrange(source: "auto", kind: "auto-integrate", transform: transform, ignoreZoom: true, adding: Set(ids), authorization: authorization, unanswered: unanswered,
+                       gridJoin: gridJoin)
     }
 
     /// Remembers windows leaving this Space's layout with that layout, so they return to their place within `departureMemory`. Call with lock held.
     private func rememberDeparturesLocked(_ gone: [WindowID], spaceKey: String) {
         guard let layout = state.layouts[spaceKey] else { return }
         let now = departureClock()
-        for id in gone { departures[id] = Departure(home: layout, at: now) }
-        departures = departures.filter { now.timeIntervalSince($0.value.at) < Self.departureMemory }
+        for id in gone { departures[spaceKey, default: [:]][id] = Departure(home: layout, at: now) }
+        departures = departures.compactMapValues { windows in
+            let kept = windows.filter { now.timeIntervalSince($0.value.at) < Self.departureMemory }
+            return kept.isEmpty ? nil : kept
+        }
+    }
+
+    /// Windows of `ids` back on this Space within `departureMemory`, by home, latest departure first (each home is the layout the one before
+    /// it left, so windows that left one after another find every home again), with the others of each home still away. Call with lock held.
+    private func returnsLocked(_ ids: [WindowID], spaceKey: String) -> [GridJoin.Return] {
+        let now = departureClock()
+        let remembered = (departures[spaceKey] ?? [:]).filter { now.timeIntervalSince($0.value.at) < Self.departureMemory }
+        var groups: [(home: Layout, ids: [WindowID], at: Date)] = []
+        for id in ids.sorted() {
+            guard let departure = remembered[id] else { continue }
+            if let i = groups.firstIndex(where: { $0.home == departure.home }) {
+                groups[i].ids.append(id)
+                groups[i].at = max(groups[i].at, departure.at)
+            } else {
+                groups.append((departure.home, [id], departure.at))
+            }
+        }
+        let latestFirst = groups.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }
+        return latestFirst.map { _, group in
+            let away = remembered.filter { $0.value.home == group.home && !ids.contains($0.key) }.keys
+            return GridJoin.Return(home: group.home, ids: group.ids, away: Set(away))
+        }
     }
 
     /// Redistribution after managed windows vanished. If the front window closed and focus is left floating, focus moves to the window nearest the vanished one.
@@ -2346,18 +2387,26 @@ final class Coordinator {
             if wasFloating { list.removeAll { $0 == focused } } else { list.append(focused) }
             // Floating remembers the tree before removal. Returning goes into that tree if the remaining order is unchanged, otherwise beside in the current tree.
             let remembered = homes.first { $0.id == focused }?.layout ?? layout
-            lock.lock(); let inOrder = wrapsAgainLocked(layout); let grid = config.plannerOptions.maxColumns != nil; lock.unlock()
-            let override = wasFloating
-                ? layout.returning(focused, home: remembered, inOrder: inOrder, grid: grid).removing(Set(list), keepHeights: Set(list))
+            // An automatic grid leaves both to the arrangement, which knows what fits, also after writing: the window leaves its row (a window
+            // alone in another row may take its slot) and comes back by its home where there is room (`GridJoin`).
+            // With no other window tiled, it is left out here: an arrangement with nothing to tile only drops windows that are gone.
+            lock.lock(); let joinsGrid = joinsGridLocked(layout) && !Set(layout.windowIDs).isSubset(of: list); let grid = config.plannerOptions.maxColumns != nil; lock.unlock()
+            let override = joinsGrid ? layout
+                : wasFloating
+                ? layout.returning(focused, home: remembered, grid: grid).removing(Set(list), keepHeights: Set(list))
                 : layout.removing([focused], keepHeights: [focused])
+            let gridJoin = joinsGrid && wasFloating
+                ? GridJoin(returns: [.init(home: remembered, ids: [focused], away: Set(list))], anchor: nil, atEnd: false) : nil
             let editState = EditState(
                 floating: list,
                 zoomed: zoomed == focused ? nil : zoomed,
                 floatHome: wasFloating ? nil : FloatHome(id: focused, layout: layout),
                 clearFloatHome: wasFloating ? focused : nil
             )
+            // `adding` has the window floating back observed with the layout's windows, so the arrangement can place it.
             return wrap(arrange(source: source, kind: command.kind,
-                                layoutOverride: override, ignoreZoom: true, editState: editState, authorization: authorization, pressedAt: acceptedAt))
+                                layoutOverride: override, ignoreZoom: true, adding: gridJoin == nil ? [] : [focused], editState: editState,
+                                authorization: authorization, pressedAt: acceptedAt, gridJoin: gridJoin))
 
         case .toggleZoom:
             if let why = requireManaged() { return why.accept }
@@ -4885,9 +4934,15 @@ final class Coordinator {
                 return list[0] != record.space
             }
             let reason = L(.coordinatorMovedToAnotherSpace)
+            // A window back on a Space it left within the departure memory returns to its place in an automatic grid there.
+            lock.lock()
+            let returns = config.plannerOptions.maxColumns != nil ? returnsLocked([id], spaceKey: key) : []
+            let atEnd = config.newWindowPlacement == .end
+            lock.unlock()
             let accept = arrange(source: "auto", kind: "auto-arrive-shown", heldOut: Dictionary(uniqueKeysWithValues: departed.map { ($0, reason) }), adding: [id],
                                  authorization: authorization.retargeted(to: record.space),
-                                 otherSpace: (record.space, .shown(display: record.display))) { [weak self] result in
+                                 otherSpace: (record.space, .shown(display: record.display)),
+                                 gridJoin: returns.isEmpty ? nil : GridJoin(returns: returns, anchor: nil, atEnd: atEnd)) { [weak self] result in
                 self?.shownArrivalFinished(id, key: key, result: result)
             }
             switch accept {

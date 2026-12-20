@@ -22,6 +22,7 @@ final class GridArrangeTests: XCTestCase {
     }
 
     func arrange(_ s: FakeSystem, columns: Int?, prior: Layout? = nil, rule: ArrangeOperation.ShapeRule = .follow, kind: String = "auto-refit",
+                 recount: Bool = false, atEnd: Bool = false, join: GridJoin? = nil,
                  configure: (inout PlannerOptions) -> Void = { _ in }, file: StaticString = #filePath, line: UInt = #line) -> (OperationResult, Layout?) {
         var options = PlannerOptions()
         options.maxColumns = columns
@@ -29,6 +30,9 @@ final class GridArrangeTests: XCTestCase {
         let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options,
                                   priorLayout: prior, kind: kind, sleep: { _ in })
         op.shapeRule = rule
+        op.recountsGrid = recount
+        op.newWindowsAtEnd = atEnd
+        op.gridJoin = join
         let result = op.run()
         XCTAssertEqual(result.outcome, .complete, result.message, file: file, line: line)
         return (result, op.resultingLayout)
@@ -53,7 +57,8 @@ final class GridArrangeTests: XCTestCase {
         XCTAssertTrue(s.writes.isEmpty)
     }
 
-    /// A display refit follows the columns that fit: wide → narrow → wide gives 4, then 2 + 2, then 4 again, and a repeat writes nothing.
+    /// A display refit follows the columns that fit: wide → narrow → wide gives 4, then 2 + 2, then 4 again, and a repeat writes nothing. Other
+    /// automatic arrangements take fewer columns when the rows stop fitting, but never more: 2 + 2 stays on the wide display until a display fit.
     func testDisplayRefitsFollowTheColumnsThatFitBothWays() throws {
         let wide = CGRect(x: 0, y: 25, width: 2560, height: 1415)
         let s = system(4, area: wide)
@@ -62,20 +67,25 @@ final class GridArrangeTests: XCTestCase {
         let (_, first) = arrange(s, columns: 4)
         XCTAssertEqual(first?.gridRows?.rows, [w])
         s.snap.workArea = laptop
-        let (_, narrow) = arrange(s, columns: 4, prior: first)
+        let (_, narrow) = arrange(s, columns: 4, prior: first, recount: true)
         XCTAssertEqual(narrow?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
         XCTAssertEqual(narrow?.automaticShape, true)
+        let (_, narrowed) = arrange(s, columns: 4, prior: first)
+        XCTAssertEqual(narrowed?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]], "rows that stop fitting take fewer columns in any arrangement")
         s.snap.workArea = wide
-        let (_, back) = arrange(s, columns: 4, prior: narrow)
+        s.writes = []
+        let (_, kept) = arrange(s, columns: 4, prior: narrow)
+        XCTAssertEqual(kept, narrow, "an ordinary arrangement does not rebuild rows that fit")
+        let (_, back) = arrange(s, columns: 4, prior: narrow, recount: true)
         XCTAssertEqual(back?.gridRows?.rows, [w])
         s.writes = []
-        let (_, again) = arrange(s, columns: 4, prior: back)
+        let (_, again) = arrange(s, columns: 4, prior: back, recount: true)
         XCTAssertEqual(again, back)
         XCTAssertTrue(s.writes.isEmpty)
     }
 
-    /// A window that leaves a grid leaves no hole: the rest wrap in their order, and rows that keep their count keep their shares.
-    func testWindowsLeavingAGridWrapTheRestInOrder() throws {
+    /// A window that leaves a grid leaves its row: the others in the row keep their shares, and nothing slides from other rows.
+    func testAWindowLeavingAGridLeavesOnlyItsRow() throws {
         let s = system(5, area: laptop)
         let w = ids(5)
         let prior = Layout(root: .split(.vertical, children: [
@@ -85,10 +95,315 @@ final class GridArrangeTests: XCTestCase {
         s.gone = [w[1]]
         let (_, layout) = arrange(s, columns: 3, prior: prior)
         let rows = try XCTUnwrap(layout?.gridRows)
-        XCTAssertEqual(rows.rows, [[w[0], w[2], w[3]], [w[4]]])
-        XCTAssertEqual(rows.rowRatios[0], [0.5, 0.25, 0.25], "the first row still holds three")
+        XCTAssertEqual(rows.rows, [[w[0], w[2]], [w[3], w[4]]])
+        XCTAssertEqual(rows.rowRatios[0][0], 2.0 / 3, accuracy: 1e-9)
+        XCTAssertEqual(rows.rowRatios[1], [0.6, 0.4])
         XCTAssertEqual(rows.columnRatios, [0.5, 0.5])
-        XCTAssertEqual(s.frames[w[4]]?.width, laptop.width, "the last row divides its width among its own windows")
+    }
+
+    /// E/AB/CD less C is AB/ED when E fits beside D, and E/AB/D when it does not.
+    func testASingleWindowTakesTheSlotOnlyWhereItFits() throws {
+        let w = ids(5)
+        let prior = Layout(root: .split(.vertical, children: [
+            .leaf(w[4]),
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1])], ratios: [0.5, 0.5]),
+            .split(.horizontal, children: [.leaf(w[2]), .leaf(w[3])], ratios: [0.5, 0.5]),
+        ], ratios: [1.0 / 3, 1.0 / 3, 1.0 / 3]), automaticShape: true)
+        let s = system(5, area: laptop)
+        s.gone = [w[2]]
+        let (_, moved) = arrange(s, columns: 2, prior: prior)
+        XCTAssertEqual(moved?.gridRows?.rows, [[w[0], w[1]], [w[4], w[3]]])
+        knowledge = ConstraintKnowledge()
+        let wide = system(5, area: laptop)
+        wide.gone = [w[2]]
+        knowledge.recordPushback(id: w[4], requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(x: 0, y: 0, width: 1400, height: 100),
+                                 spaceID: 7, workArea: laptop, tolerance: 1)
+        wide.minimums[w[4]] = CGSize(width: 1400, height: 100)
+        wide.frames[w[4]] = CGRect(x: 0, y: 33, width: 1400, height: 300)
+        let (_, kept) = arrange(wide, columns: 2, prior: prior)
+        XCTAssertEqual(kept?.gridRows?.rows, [[w[4]], [w[0], w[1]], [w[3]]])
+    }
+
+    /// Where windows went stays: later automatic arrangements write nothing and keep AB/C (`end`) and AB/ED (a moved window).
+    func testLaterAutomaticArrangementsKeepWhereWindowsWent() throws {
+        let w = ids(5)
+        for prior in [Layout(root: .split(.vertical, children: [.split(.horizontal, children: [.leaf(w[0]), .leaf(w[1])], ratios: [0.5, 0.5]), .leaf(w[2])],
+                                                ratios: [0.5, 0.5]), automaticShape: true),
+                      Layout(root: .split(.vertical, children: [.split(.horizontal, children: [.leaf(w[0]), .leaf(w[1])], ratios: [0.5, 0.5]),
+                                                                .split(.horizontal, children: [.leaf(w[4]), .leaf(w[3])], ratios: [0.5, 0.5])],
+                                                ratios: [0.5, 0.5]), automaticShape: true)] {
+            let s = system(5, area: laptop)
+            s.gone = Set(w).subtracting(prior.windowIDs)
+            let (_, first) = arrange(s, columns: 2, prior: prior)
+            XCTAssertEqual(first, prior)
+            s.writes = []
+            for kind in ["auto-refit", "auto-reconcile"] {
+                let (_, again) = arrange(s, columns: 2, prior: first, kind: kind)
+                XCTAssertEqual(again, prior, kind)
+            }
+            XCTAssertTrue(s.writes.isEmpty)
+        }
+    }
+
+    /// Rows that stop fitting side by side are built again in their order when that grid fits, even at the same count: [1 2 3][4] with
+    /// 1–3 too wide for one row is [1][2 3 4], not a folded row.
+    func testRowsThatStopFittingAreRebuiltWhereTheGridFits() throws {
+        let w = ids(4)
+        let sizes = [CGSize(width: 600, height: 300), CGSize(width: 600, height: 300), CGSize(width: 600, height: 300), CGSize(width: 200, height: 300)]
+        let s = system(4, area: laptop)
+        for (id, size) in zip(w, sizes) {
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: CGPoint(x: 0, y: 33), size: size)
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: laptop, tolerance: 1)
+        }
+        let local = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1]), .leaf(w[2])], ratios: [1.0 / 3, 1.0 / 3, 1.0 / 3]), .leaf(w[3]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        let (_, layout) = arrange(s, columns: 3, prior: local)
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[0]], [w[1], w[2], w[3]]])
+    }
+
+    /// A joining window whose minimum comes to light while writing is placed again by the same rule before the count changes or anything floats:
+    /// A/BC with D beside the focused A is AD/BC, and D, at least 1380 wide on 1400, takes a new row on top, D/A/BC.
+    func testAJoiningWindowFoundTooWideIsPlacedAgainBeforeAnythingFloats() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 1100)
+        let w = ids(4)
+        let s = system(4, area: area)
+        let sizes = [CGSize(width: 900, height: 350), CGSize(width: 300, height: 350), CGSize(width: 300, height: 350)]
+        for (id, size) in zip(w, sizes) {
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: 1400, height: 400))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        s.minimums[w[3]] = CGSize(width: 1380, height: 300)
+        s.frames[w[3]] = CGRect(x: 0, y: 0, width: 1380, height: 400)
+        s.focused = w[0]
+        let (result, layout) = arrange(s, columns: 2, prior: Planner.gridLayout(Array(w.prefix(3)), columns: 2), kind: "auto-integrate")
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[3]], [w[0]], [w[1], w[2]]])
+        XCTAssertFalse(result.excluded.contains { $0.window.id == w[3] })
+    }
+
+    /// A window coming back whose home no longer holds it with what is known now goes where there is room instead: AD/BC less D is A/BC, and D,
+    /// found at least 1380 wide on 1400 while writing, takes a new row on top (D/A/BC) rather than its home or floating.
+    func testAReturningWindowWhoseHomeNoLongerFitsGoesWhereThereIsRoom() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 1100)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for (id, size) in zip(w, [CGSize(width: 900, height: 350), CGSize(width: 300, height: 350), CGSize(width: 300, height: 350)]) {
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: 1400, height: 400))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        s.minimums[w[3]] = CGSize(width: 1380, height: 300)
+        s.frames[w[3]] = CGRect(x: 0, y: 0, width: 1380, height: 400)
+        let home = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[3])], ratios: [0.5, 0.5]),
+            .split(.horizontal, children: [.leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.5]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        let join = GridJoin(returns: [.init(home: home, ids: [w[3]])], anchor: nil, atEnd: false)
+        let (result, layout) = arrange(s, columns: 2, prior: home.removing([w[3]]), kind: "auto-integrate", join: join)
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[3]], [w[0]], [w[1], w[2]]])
+        XCTAssertFalse(result.excluded.contains { $0.window.id == w[3] })
+    }
+
+    /// Known before the arrangement, the same minimum places D on top at once.
+    func testAReturningWindowWhoseHomeIsKnownNotToFitGoesWhereThereIsRoom() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 1100)
+        let w = ids(4)
+        let s = system(4, area: area)
+        let sizes = [CGSize(width: 900, height: 350), CGSize(width: 300, height: 350), CGSize(width: 300, height: 350), CGSize(width: 1380, height: 300)]
+        for (id, size) in zip(w, sizes) {
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: 1400, height: 400))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        let home = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[3])], ratios: [0.5, 0.5]),
+            .split(.horizontal, children: [.leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.5]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        let join = GridJoin(returns: [.init(home: home, ids: [w[3]])], anchor: nil, atEnd: false)
+        let (_, layout) = arrange(s, columns: 2, prior: home.removing([w[3]]), kind: "auto-integrate", join: join)
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[3]], [w[0]], [w[1], w[2]]])
+    }
+
+    /// A home with no room is declined only for a place that has room: in AB/CD on 1400 × 600 with every window at least 350 high, nothing
+    /// fits side by side, and D comes back to its home as before rather than into a row of its own.
+    func testAHomeWithoutRoomIsStillTakenBackWhenNothingElseHasRoom() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 600)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for id in w {
+            let size = CGSize(width: 300, height: 350)
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: 700, height: 350))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        let home = Planner.gridLayout(w, columns: 2)
+        let join = GridJoin(returns: [.init(home: home, ids: [w[3]])], anchor: nil, atEnd: false)
+        let (_, layout) = arrange(s, columns: 2, prior: home.removing([w[3]]), kind: "auto-integrate", join: join)
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
+    }
+
+    /// The region also gives way when another row does not fit beside it; a joining window is then placed again without it even though the
+    /// rows it made fit: BC (too wide beside the strip)/A with D beside the focused A is BC/AD, not D/BC/A.
+    func testAJoiningWindowIsPlacedAgainWheneverTheRegionGivesWay() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 1100)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for (id, width) in zip(w, [500.0, 650, 650, 800]) {
+            let size = CGSize(width: width, height: 350)
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: width, height: 375))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        var free = PlannerOptions()
+        free.gap = 0; free.gapVertical = 0; free.outerLeft = 0; free.outerTop = 0; free.outerRight = 0; free.outerBottom = 0
+        free.maxColumns = 2
+        var reserved = free
+        reserved.reservedRight = 150
+        let prior = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.5]), .leaf(w[0]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        s.focused = w[0]
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: reserved,
+                                  priorLayout: prior, kind: "auto-integrate", sleep: { _ in })
+        op.regionFallback = free
+        op.shapeRule = .follow
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[1], w[2]], [w[0], w[3]]])
+    }
+
+    /// An arrangement with the 150-point strip on the right of 1400 × `height`, no gaps, `max-columns = 2`, over windows of these known minimums
+    /// (`learned`: wider minimums the apps show only once written), the prior layout, and the focused window.
+    private func reservedArrangement(height: Double, widths: [Double], learned: [Int: Double] = [:], prior: Layout, focused: Int) -> ArrangeOperation {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: height)
+        let w = ids(widths.count)
+        let s = system(widths.count, area: area)
+        for (i, (id, width)) in zip(w, widths).enumerated() {
+            let size = CGSize(width: width, height: 350)
+            s.minimums[id] = CGSize(width: learned[i] ?? width, height: 350)
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: learned[i] ?? width, height: 375))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        var free = PlannerOptions()
+        free.gap = 0; free.gapVertical = 0; free.outerLeft = 0; free.outerTop = 0; free.outerRight = 0; free.outerBottom = 0
+        free.maxColumns = 2
+        var reserved = free
+        reserved.reservedRight = 150
+        s.focused = w[focused]
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: reserved,
+                                  priorLayout: prior, kind: "auto-integrate", sleep: { _ in })
+        op.regionFallback = free
+        op.shapeRule = .follow
+        return op
+    }
+
+    /// Once the strip gives way in the first plan, a joining window is placed afresh in the whole area, up to `max-columns`, not held to the
+    /// columns of the layout made beside the strip: A alone with D (at least 1260 wide) beside it is AD, not D/A.
+    func testAJoiningWindowTakesTheWidthTheRegionGaveUp() throws {
+        let w = ids(2)
+        let op = reservedArrangement(height: 750, widths: [130, 1260], prior: Planner.gridLayout([w[0]], columns: 2), focused: 0)
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[0], w[1]]])
+    }
+
+    /// The strip giving way while writing (C found 650 wide, so BC no longer fits beside it) places the joining window afresh too: D/BC/A,
+    /// made beside the strip, still fits without it, but D now has room beside A, BC/AD.
+    func testAJoiningWindowIsPlacedAgainWhenTheRegionGivesWayWhileWriting() throws {
+        let w = ids(4)
+        let prior = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.5]), .leaf(w[0]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        let op = reservedArrangement(height: 1100, widths: [500, 650, 550, 800], learned: [2: 650], prior: prior, focused: 0)
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[1], w[2]], [w[0], w[3]]])
+    }
+
+    /// The region gives way in the first plan when a joining window fits only without it; the window is then placed again by the same rule:
+    /// BC/A with D beside the focused A fits only without the 150-point strip, so it is BC/AD, not D/BC/A folded.
+    func testAJoiningWindowIsPlacedAgainOnceTheRegionGivesWay() throws {
+        let area = CGRect(x: 0, y: 0, width: 1400, height: 750)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for (id, width) in zip(w, [500.0, 650, 550, 800]) {
+            let size = CGSize(width: width, height: 350)
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: CGSize(width: width, height: 375))
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        var free = PlannerOptions()
+        free.gap = 0; free.gapVertical = 0; free.outerLeft = 0; free.outerTop = 0; free.outerRight = 0; free.outerBottom = 0
+        free.maxColumns = 2
+        var reserved = free
+        reserved.reservedRight = 150
+        let prior = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[1]), .leaf(w[2])], ratios: [0.5, 0.5]), .leaf(w[0]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        s.focused = w[0]
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: reserved,
+                                  priorLayout: prior, kind: "auto-integrate", sleep: { _ in })
+        op.regionFallback = free
+        op.shapeRule = .follow
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[1], w[2]], [w[0], w[3]]])
+    }
+
+    /// An emptied layout that no window tiled here comes back to keeps the first layout: the grid of its windows in their order, not the new
+    /// windows joining one by one.
+    func testAnEmptiedLayoutNoWindowComesBackToKeepsTheFirstLayout() throws {
+        let s = system(3, area: laptop)
+        let w = ids(3), gone = WindowID(9)
+        let join = GridJoin(returns: [.init(home: Planner.gridLayout([gone], columns: 2), ids: [gone])], added: w, anchor: nil, atEnd: false)
+        let (_, layout) = arrange(s, columns: 2, prior: Layout(root: nil, automaticShape: true), kind: "auto-integrate", join: join)
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
+    }
+
+    /// A custom layout taken back whole into an emptied layout stays custom when minimums found while writing no longer fit it: it is never
+    /// rebuilt as the grid.
+    func testACustomHomeBackInAnEmptiedLayoutIsNotRebuiltAsTheGrid() throws {
+        let s = system(2, area: laptop)
+        let w = ids(2)
+        for (id, size) in zip(w, [CGSize(width: 600, height: 300), CGSize(width: 1000, height: 300)]) {
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: CGPoint(x: 0, y: 33), size: CGSize(width: size.width, height: 400))
+        }
+        let custom = Layout(root: .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1])], ratios: [0.5, 0.5]))
+        let join = GridJoin(returns: [.init(home: custom, ids: w)], anchor: nil, atEnd: false)
+        var options = PlannerOptions()
+        options.maxColumns = 2
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options,
+                                  priorLayout: Layout(root: nil, automaticShape: true), kind: "auto-integrate", sleep: { _ in })
+        op.gridJoin = join
+        _ = op.run()
+        XCTAssertEqual(op.resultingLayout?.automaticShape ?? false, false)
+        XCTAssertNotEqual(op.resultingLayout?.gridRows?.rows, [[w[0]], [w[1]]])
+    }
+
+    /// A lower maximum rebuilds an automatic grid's rows that hold too many, in their order; a higher one rebuilds nothing.
+    func testALowerMaximumRebuildsRowsThatHoldTooMany() throws {
+        let s = system(3, area: laptop)
+        let w = ids(3)
+        let row = Planner.gridLayout(w, columns: 3)
+        let (_, lowered) = arrange(s, columns: 2, prior: row)
+        XCTAssertEqual(lowered?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
+        let (_, raised) = arrange(s, columns: 3, prior: lowered)
+        XCTAssertEqual(raised, lowered)
     }
 
     /// A custom layout (no mark) stays as it is when windows leave or join automatically.
@@ -105,7 +420,8 @@ final class GridArrangeTests: XCTestCase {
         XCTAssertEqual(layout?.automaticShape, false)
     }
 
-    /// The explicit arrangement rebuilds the grid from any layout, with even shares; edits keep what they made.
+    /// The explicit arrangement rebuilds the grid from any layout, with even shares and the short row on top, and a second one changes
+    /// nothing; edits keep what they made.
     func testTheExplicitArrangementRebuildsEvenFromACustomLayout() throws {
         let s = system(5, area: laptop)
         let w = ids(5)
@@ -117,17 +433,25 @@ final class GridArrangeTests: XCTestCase {
         XCTAssertEqual(kept?.root, custom.root)
         let (_, rebuilt) = arrange(s, columns: 3, prior: custom, rule: .rebuild, kind: "arrange")
         let rows = try XCTUnwrap(rebuilt?.gridRows)
-        XCTAssertEqual(rows.rows, [[w[0], w[1], w[2]], [w[3], w[4]]])
-        XCTAssertEqual(rows.rowRatios, [[1.0 / 3, 1.0 / 3, 1.0 / 3], [0.5, 0.5]])
+        XCTAssertEqual(rows.rows, [[w[0], w[1]], [w[2], w[3], w[4]]])
+        XCTAssertEqual(rows.rowRatios, [[0.5, 0.5], [1.0 / 3, 1.0 / 3, 1.0 / 3]])
         XCTAssertEqual(rows.columnRatios, [0.5, 0.5])
         XCTAssertEqual(rebuilt?.automaticShape, true)
+        s.writes = []
+        let (_, again) = arrange(s, columns: 3, prior: rebuilt, rule: .rebuild, kind: "arrange")
+        XCTAssertEqual(again, rebuilt)
+        XCTAssertTrue(s.writes.isEmpty)
+        // A grid whose windows went elsewhere is rebuilt in its order: E/CD/AB of N 2 stays E/CD/AB.
+        let local = Planner.gridLayout([w[4], w[2], w[3], w[0], w[1]], columns: 2)
+        let (_, order) = arrange(s, columns: 2, prior: local, rule: .rebuild, kind: "arrange")
+        XCTAssertEqual(order?.gridRows?.rows, [[w[4]], [w[2], w[3]], [w[0], w[1]]])
         // Without the setting the explicit arrangement keeps the layout, as before.
         let (_, unchanged) = arrange(s, columns: nil, prior: custom, rule: .rebuild, kind: "arrange")
         XCTAssertEqual(unchanged?.root, custom.root)
     }
 
-    /// A new window goes to the end of the order and the rows wrap; it never stacks into the leftover height below a short window.
-    func testANewWindowWrapsInsteadOfStacking() throws {
+    /// A new window joins a row with room or starts a new row on top; it never stacks into the leftover height below a short window.
+    func testANewWindowStartsARowInsteadOfStacking() throws {
         let area = CGRect(x: 0, y: 25, width: 2560, height: 1415)
         let s = system(4, area: area)
         let w = ids(4)
@@ -138,7 +462,7 @@ final class GridArrangeTests: XCTestCase {
         XCTAssertEqual(grid.gridRows?.rows, [[w[0], w[1], w[2]]])
         s.gone = []
         let (_, added) = arrange(s, columns: 3, prior: grid, kind: "auto-integrate")
-        XCTAssertEqual(added?.gridRows?.rows, [[w[0], w[1], w[2]], [w[3]]])
+        XCTAssertEqual(added?.gridRows?.rows, [[w[3]], [w[0], w[1], w[2]]])
         XCTAssertEqual(s.frames[w[3]]?.width, area.width)
         // Without the setting, the same window stacks below the short one, as before.
         s.gone = [w[3]]
@@ -158,26 +482,33 @@ final class GridArrangeTests: XCTestCase {
         XCTAssertEqual(Set(s.frames.values.map(\.width)), [tall.width])
     }
 
-    /// Several windows joining at once go to the true end of the order, one after another, not each to the row with the fewest windows.
-    func testABatchOfNewWindowsGoesToTheEndInOrder() throws {
-        let s = system(6, area: laptop)
+    /// Several windows joining at once go one after another: the first beside the focused window or into a new row on top, the next beside it;
+    /// with `end`, each at the true end.
+    func testABatchOfNewWindowsGoesOneAfterAnother() throws {
         let w = ids(6)
         let start = Planner.gridLayout(Array(w.prefix(4)), columns: 2)
+        let s = system(6, area: laptop)
         let (_, layout) = arrange(s, columns: 2, prior: start, kind: "auto-integrate")
-        XCTAssertEqual(layout?.windowIDs, w)
-        XCTAssertEqual(layout?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]], [w[4], w[5]]])
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[4], w[5]], [w[0], w[1]], [w[2], w[3]]])
         XCTAssertEqual(layout?.automaticShape, true)
+        let (_, atEnd) = arrange(system(6, area: laptop), columns: 2, prior: start, kind: "auto-integrate", atEnd: true)
+        XCTAssertEqual(atEnd?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]], [w[4], w[5]]])
+        // The focused window's row has room: the new window goes beside it.
+        let room = Planner.gridLayout(Array(w.prefix(3)), columns: 2)
+        let focusedSystem = system(4, area: laptop)
+        focusedSystem.focused = w[0]
+        let (_, beside) = arrange(focusedSystem, columns: 2, prior: room, kind: "auto-integrate")
+        XCTAssertEqual(beside?.gridRows?.rows, [[w[0], w[3]], [w[1], w[2]]])
     }
 
-    /// A window leaving while another joins in the same arrangement: the rest close up and the new one ends the order.
-    func testAWindowLeavingWhileAnotherJoinsKeepsTheOrder() throws {
+    /// A window leaving while another joins in the same arrangement: the one leaves its row, and the new one joins the row with room.
+    func testAWindowLeavingWhileAnotherJoins() throws {
         let s = system(5, area: laptop)
         let w = ids(5)
         let start = Planner.gridLayout(Array(w.prefix(4)), columns: 2)
         s.gone = [w[0]]
         let (_, layout) = arrange(s, columns: 2, prior: start, kind: "auto-integrate")
-        XCTAssertEqual(layout?.windowIDs, Array(w.dropFirst()))
-        XCTAssertEqual(layout?.gridRows?.rows, [[w[1], w[2]], [w[3], w[4]]])
+        XCTAssertEqual(layout?.gridRows?.rows, [[w[1], w[4]], [w[2], w[3]]])
     }
 
     /// Overflow relief judges the grid the remaining windows would make: with the too-wide first window out, the other four take one row of
@@ -261,6 +592,63 @@ final class GridArrangeTests: XCTestCase {
                 for g in frames[(i + 1)...] { XCTAssertFalse(f.insetBy(dx: 1, dy: 1).intersects(g), "\(label): \(f) overlaps \(g)") }
             }
         }
+    }
+
+    /// The same for an automatic grid that rows no longer fit beside the strip (`.follow`, no display fit): the region gives way, and the rows
+    /// are judged in the area without it, so one row of four becomes 2 + 2 instead of staying folded.
+    func testTheRegionGivesWayForAFollowedGridAndItsRowsAreJudgedWithoutIt() throws {
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for id in w {
+            let size = CGSize(width: 400, height: 200)
+            s.minimums[id] = size
+            s.frames[id] = CGRect(origin: .zero, size: size)
+            knowledge.recordPushback(id: id, requested: CGRect(x: 0, y: 0, width: 50, height: 50), actual: CGRect(origin: .zero, size: size),
+                                     spaceID: 7, workArea: area, tolerance: 1)
+        }
+        var free = PlannerOptions()
+        free.gap = 0; free.gapVertical = 0; free.outerLeft = 0; free.outerTop = 0; free.outerRight = 0; free.outerBottom = 0
+        free.maxColumns = 4
+        var reserved = free
+        reserved.reservedRight = 250
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: reserved,
+                                  priorLayout: Planner.gridLayout(w, columns: 4), kind: "auto-refit", sleep: { _ in })
+        op.regionFallback = free
+        op.shapeRule = .follow
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
+        let frames = w.compactMap { s.frames[$0] }
+        for (i, f) in frames.enumerated() {
+            for g in frames[(i + 1)...] { XCTAssertFalse(f.insetBy(dx: 1, dy: 1).intersects(g), "\(f) overlaps \(g)") }
+        }
+    }
+
+    /// Minimums found while writing: [1 2 3][4] no longer fits, two columns would fit beside the strip and three only without it. The region
+    /// gives way first, and the grid is built again at the same count, [1][2 3 4], rather than left as a folded row.
+    func testMinimumsFoundWhileWritingJudgeTheGridWithoutTheRegionItDropped() throws {
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let w = ids(4)
+        let s = system(4, area: area)
+        for (id, width) in zip(w, [400.0, 350, 350, 100]) { s.minimums[id] = CGSize(width: width, height: 200) }
+        var free = PlannerOptions()
+        free.gap = 0; free.gapVertical = 0; free.outerLeft = 0; free.outerTop = 0; free.outerRight = 0; free.outerBottom = 0
+        free.maxColumns = 3
+        var reserved = free
+        reserved.reservedRight = 250
+        let local = Layout(root: .split(.vertical, children: [
+            .split(.horizontal, children: [.leaf(w[0]), .leaf(w[1]), .leaf(w[2])], ratios: [1.0 / 3, 1.0 / 3, 1.0 / 3]), .leaf(w[3]),
+        ], ratios: [0.5, 0.5]), automaticShape: true)
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: reserved,
+                                  priorLayout: local, kind: "auto-refit", sleep: { _ in })
+        op.regionFallback = free
+        op.shapeRule = .follow
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(op.regionDropped)
+        XCTAssertEqual(op.resultingLayout?.gridRows?.rows, [[w[0]], [w[1], w[2], w[3]]])
     }
 
     /// Windows coming back into an emptied grid (every window had left) take the current count, while a custom layout they bring back stays

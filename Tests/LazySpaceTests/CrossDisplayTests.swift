@@ -46,12 +46,15 @@ final class CrossDisplayTests: XCTestCase {
     }
 
     /// Windows 1 and 2 tile Space 7; window 3 fills Space 20, which display D2 is showing.
-    private func make(layoutOnTwenty: Bool = true) {
+    /// `twenty`, with `config`: that layout on Space 20 instead, its windows 101 + id apart, every window but 3 on 20 and frames on the right.
+    private func make(layoutOnTwenty: Bool = true, twenty: Layout? = nil, config: String? = nil) {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        if let config { try? config.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8) }
         let store = StateStore(root: root)
         var state = PersistedState()
         state.layouts = ["7": Planner.rowLayout([WindowID(1), WindowID(2)], rows: 1)]
-        if layoutOnTwenty { state.layouts["20"] = Planner.rowLayout([WindowID(3)], rows: 1) }
+        if layoutOnTwenty { state.layouts["20"] = twenty ?? Planner.rowLayout([WindowID(3)], rows: 1) }
         store.save(state)
         system = CoordinatorSystem()
         system.existingSpaces = [7, 8, 20, 21]
@@ -63,12 +66,18 @@ final class CrossDisplayTests: XCTestCase {
         system.frames[WindowID(3)] = right
         system.spaceOf = [WindowID(1): 7, WindowID(2): 7, WindowID(3): 20]
         system.pids = [WindowID(1): 101, WindowID(2): 102, WindowID(3): 103]
+        for id in twenty?.windowIDs ?? [] {
+            system.frames[id] = CGRect(x: right.minX + CGFloat(id.raw) * 20, y: 0, width: 600, height: 400)
+            system.spaceOf[id] = 20
+            system.pids[id] = 100 + Int32(id.raw)
+        }
         system.frontPID = 102
         system.focused = WindowID(2)
         system.raiseActivatesOwner = true
         coordinator = Coordinator(system: system, store: store, configURL: root.appendingPathComponent("config.toml"),
                                   takeCensus: system.census, takeOverview: { nil }, takeInventory: { nil })
         coordinator.limits.settleDelay = 0
+        if config != nil { _ = coordinator.reloadConfig(source: "test") }
         listing = TwoDisplays(active: { self.system.space })
         coordinator.spaceListingOverride = listing
         tick(); tick(); tick()
@@ -368,6 +377,33 @@ final class CrossDisplayTests: XCTestCase {
         for _ in 0..<6 { tick() }
         XCTAssertEqual(coordinator.state.layouts["20"]?.windowIDs, [WindowID(2)], "joined; the departed window is no longer in that layout")
         XCTAssertEqual(system.frames[WindowID(2)]?.width, 1920)
+    }
+
+    /// `max-columns = 2` on Space 20, shown on the other display: E/AB/CD there. C leaves for a hidden Space, and window 2 sent to 20 drops it
+    /// (AB/ED, 2 on top). 2 leaves 20 again and C, sent back to 20 within the departure memory, takes its home back: the arrival that dropped
+    /// it remembered where it was.
+    func testAWindowSentBackToAShownGridTakesItsHomeBack() throws {
+        let e = WindowID(10), a = WindowID(11), b = WindowID(12), c = WindowID(13), d = WindowID(14)
+        let home = Planner.gridLayout([e, a, b, c, d], columns: 2)
+        make(twenty: home, config: "max-columns = 2\n")
+        XCTAssertEqual(coordinator.state.layouts["20"]?.gridRows?.rows, [[e], [a, b], [c, d]])
+        system.spaceOf[c] = 8
+        sender()
+        let result = try XCTUnwrap(send(.id(20)))
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        for _ in 0..<6 { tick() }
+        XCTAssertEqual(coordinator.state.layouts["20"]?.gridRows?.rows, [[WindowID(2)], [a, b], [e, d]])
+        // 2 comes back to this display's Space and C with it; C, in front here, is sent to 20 again.
+        system.spaceOf[WindowID(2)] = 7
+        system.spaceOf[c] = 7
+        system.frames[c] = CGRect(x: 100, y: 100, width: 600, height: 400)
+        for _ in 0..<4 { tick() }
+        system.focused = c
+        system.frontPID = 113
+        let back = try XCTUnwrap(send(.id(20)))
+        XCTAssertEqual(back.outcome, .complete, back.message)
+        for _ in 0..<6 { tick() }
+        XCTAssertEqual(coordinator.state.layouts["20"]?.gridRows?.rows, [[e], [a, b], [c, d]])
     }
 
     /// A Space list that cannot be read once (waking from sleep, a display change) postpones the arrival instead of dropping it.

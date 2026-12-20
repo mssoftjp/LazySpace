@@ -318,8 +318,8 @@ public struct Layout: Equatable, Codable {
         return replacingRoot(Layout.insert(id, into: root)).normalized()
     }
 
-    /// Adds a new window right after the last window in the order (rows `max-columns` wraps again afterward end with it), not to the row with
-    /// the fewest leaves.
+    /// Adds a new window right after the last window in the order (the grid the explicit arrangement builds from the order then ends with it),
+    /// not to the row with the fewest leaves.
     public func appending(_ id: WindowID) -> Layout {
         if windowIDs.contains(id) { return self }
         guard let last = windowIDs.last else { return inserting(id) }
@@ -365,42 +365,52 @@ public struct Layout: Equatable, Codable {
     /// otherwise puts it back into the current tree, outside the group it was beside.
     /// Windows that left the same home together come back as that home when the rest of the layout still matches it;
     /// otherwise they return one at a time (a stack of three cannot be rebuilt from its parts one by one).
-    /// `inOrder` (rows `max-columns` wraps again afterward) puts each window back by its place in the order instead of beside its old split.
-    /// `grid` (`max-columns` is set) takes `home` back whole only with the same intent (`sameIntent(as:)`).
-    public func returning(_ ids: [WindowID], home: Layout, inOrder: Bool = false, grid: Bool = false) -> Layout {
+    /// `room` (an automatic `max-columns` grid) takes an automatic home back whole only when it has room for it, keeping the shares of rows that
+    /// did not change meanwhile (`keepingShares`), and otherwise puts a window where the grid has room (`gridReturning`).
+    /// `grid` (`max-columns` is set) takes `home` back whole only with the same intent (`sameIntent(as:)`), and also when the current layout is
+    /// `home` without the windows removed with a single window moved into the slot (`gridCompacted`).
+    public func returning(_ ids: [WindowID], home: Layout, room: GridRoom? = nil, grid: Bool = false) -> Layout {
         let set = Set(ids)
-        if set.isSubset(of: Set(home.windowIDs)), !grid || sameIntent(as: home), Layout.sameShape(root, home.removing(set, keepHeights: set).root) {
-            return home.normalized()
-        }
-        return ids.reduce(self) { $0.returning($1, home: home, inOrder: inOrder, grid: grid) }
+        let apart = { ids.reduce(self) { $0.returning($1, home: home, room: room, grid: grid) } }
+        guard set.isSubset(of: Set(home.windowIDs)), !grid || sameIntent(as: home), isHome(home, without: set, grid: grid) else { return apart() }
+        return takingBack(home, room: room, unless: apart)
     }
 
-    public func returning(_ id: WindowID, home: Layout, inOrder: Bool = false, grid: Bool = false) -> Layout {
-        guard home.windowIDs.contains(id) else { return inserting(id) }
-        if !grid || sameIntent(as: home), Layout.sameShape(root, home.removing([id], keepHeights: [id]).root) { return home.normalized() }
-        var next = inOrder ? inserting(id, followingOrderOf: home) : home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
-        if next.leftoverHeights[id] == nil, let height = home.leftoverHeights[id], height > 0 {
-            next.leftoverHeights[id] = height
+    public func returning(_ id: WindowID, home: Layout, room: GridRoom? = nil, grid: Bool = false) -> Layout {
+        guard home.windowIDs.contains(id) else { return room.map { gridAdding(id, beside: nil, atEnd: false, room: $0) } ?? inserting(id) }
+        let apart = {
+            var next = room.map { gridReturning(id, home: home, room: $0) }
+                ?? home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
+            if next.leftoverHeights[id] == nil, let height = home.leftoverHeights[id], height > 0 {
+                next.leftoverHeights[id] = height
+            }
+            return next.normalized()
         }
-        return next.normalized()
+        guard !grid || sameIntent(as: home), isHome(home, without: [id], grid: grid) else { return apart() }
+        return takingBack(home, room: room, unless: apart)
+    }
+
+    /// `home` taken back whole. In an automatic grid (`room`), with the shares its rows have now (`keepingShares`), and only while it has room
+    /// for it with what is known now: otherwise the windows go `apart`, where there is room, unless that has none either. Any other home as it was.
+    private func takingBack(_ home: Layout, room: GridRoom?, unless apart: () -> Layout) -> Layout {
+        guard let room, home.automaticShape else { return home.normalized() }
+        let back = home.keepingShares(of: self)
+        if room.fits(back) { return back }
+        let other = apart()
+        return room.fits(other) ? other : back
+    }
+
+    /// Whether this layout is `home` without `ids`: removed plainly, or (`grid`) by the rule that moved a single window into the slot.
+    private func isHome(_ home: Layout, without ids: Set<WindowID>, grid: Bool) -> Bool {
+        if Layout.sameShape(root, home.removing(ids, keepHeights: ids).root) { return true }
+        guard grid, home.automaticShape, let moved = home.gridCompacted(ids, keepHeights: ids) else { return false }
+        return Layout.sameShape(root, moved.root)
     }
 
     /// Whether `home` can be taken back whole: LazySpace made both structures or neither (`automaticShape`). When that changed since (an
     /// explicit arrangement rebuilt the grid, an edit replaced it), the current layout is kept and `home` only tells where the window returns.
     /// An emptied layout has nothing to tell.
     private func sameIntent(as home: Layout) -> Bool { root == nil || home.automaticShape == automaticShape }
-
-    /// Inserts a window right after the nearest window before it in `home`'s order that is still here, else right before the nearest one after it,
-    /// else at the end. Rows wrapped again afterward then hold it where it was in the order, whatever splits it left.
-    public func inserting(_ id: WindowID, followingOrderOf home: Layout) -> Layout {
-        if windowIDs.contains(id) { return self }
-        let order = home.windowIDs
-        guard let index = order.firstIndex(of: id) else { return inserting(id) }
-        let present = Set(windowIDs)
-        if let before = order[..<index].last(where: present.contains) { return inserting(id, beside: before, after: true) }
-        if let after = order[(index + 1)...].first(where: present.contains) { return inserting(id, beside: after, after: false) }
-        return inserting(id)
-    }
 
     /// Inserts a new window where the floated window would return; appended if its neighbors are gone.
     public func inserting(_ id: WindowID, inPlaceOf floated: WindowID, home: Layout) -> Layout {

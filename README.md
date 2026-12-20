@@ -30,7 +30,7 @@ LazySpace needs macOS 27 or later and Apple Silicon. To build it yourself, see [
 
 **Windows are tiled on their own.** Work in a Space as usual, and the windows there are arranged to share the work area. A new window joins beside the one you were using. When you close a window, the others take over its place.
 
-**Keep wide windows easy to read.** In Settings › Arrangement, you can limit each tiled window to twice the screen height, and choose how many windows share a row before the next row starts. Horizontal accordions keep their neighboring strips visible. Press `⌥Z` when you need the full width.
+**Keep wide windows easy to read.** In Settings › Arrangement, you can limit each tiled window to twice the screen height, and choose how many windows share a row before another row starts. Horizontal accordions keep their neighboring strips visible. Press `⌥Z` when you need the full width.
 
 **Each Space has its own layout.** To leave a Space alone, uncheck **Automatically Arrange This Space** in the menu. To leave an app alone, add it in Settings › Apps.
 

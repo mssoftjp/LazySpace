@@ -38475,55 +38475,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Weitere Fenster kommen in die nächste Zeile."
+            "value" : "Weitere Fenster kommen in eine andere Zeile."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windows beyond this number go to the next row."
+            "value" : "Windows beyond this number go to another row."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las ventanas que superen este número pasan a la fila siguiente."
+            "value" : "Las ventanas que superen este número pasan a otra fila."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les fenêtres au-delà de ce nombre passent à la rangée suivante."
+            "value" : "Les fenêtres au-delà de ce nombre passent dans une autre rangée."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指定した数を超えると、次の行に並べます。"
+            "value" : "指定した数を超えると、別の行に並べます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 수를 넘는 윈도우는 다음 행에 놓입니다."
+            "value" : "이 수를 넘는 윈도우는 다른 행에 놓입니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As janelas além desse número vão para a linha seguinte."
+            "value" : "As janelas além desse número vão para outra linha."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "超过此数量的窗口会排到下一行。"
+            "value" : "超过此数量的窗口会排到另一行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "超過此數量的視窗會排到下一列。"
+            "value" : "超過此數量的視窗會排到另一列。"
           }
         }
       }
