@@ -1587,7 +1587,6 @@ final class Coordinator {
         }
         if addingOnly { op.notAllowedReason = L(.coordinatorAddOneWaitingWindowAdds) }
         op.shapeRule = Self.shapeRule(kind: kind)
-        op.newWindowsAtEnd = config.newWindowPlacement == .end
         // Any automatic arrangement that completes ends a pending display or launch fit, so each one of them takes the grid's count that fits now.
         op.recountsGrid = op.shapeRule == .follow && displayRefitPending.contains(spaceKey)
         op.gridJoin = gridJoin
@@ -1919,7 +1918,8 @@ final class Coordinator {
             return arrange(source: "auto", kind: "auto-integrate", ignoreZoom: true, adding: Set(ids), authorization: authorization, unanswered: unanswered)
         }
         // An automatic grid, or an emptied layout, takes them by one rule in the arrangement, which knows which windows it tiles and what fits
-        // (`GridJoin`): returning windows by their homes first, then new ones beside the focused window, or with `end` at the grid's true end.
+        // (`GridJoin`): returning windows by their homes first, then new ones at the end of an automatic grid's order whatever the placement,
+        // or into a custom layout beside the focused window, or with `end` at its true end.
         let back = Set(returns.flatMap(\.ids))
         let gridJoin = grid ? GridJoin(returns: returns, added: ids.sorted().filter { !back.contains($0) }, anchor: beside ? anchor : nil, atEnd: !beside) : nil
         let transform: ArrangeOperation.Transform = { [weak self] current, rects, shape in
@@ -2396,7 +2396,7 @@ final class Coordinator {
                 ? layout.returning(focused, home: remembered, grid: grid).removing(Set(list), keepHeights: Set(list))
                 : layout.removing([focused], keepHeights: [focused])
             let gridJoin = joinsGrid && wasFloating
-                ? GridJoin(returns: [.init(home: remembered, ids: [focused], away: Set(list))], anchor: nil, atEnd: false) : nil
+                ? GridJoin(returns: [.init(home: remembered, ids: [focused], away: Set(list))]) : nil
             let editState = EditState(
                 floating: list,
                 zoomed: zoomed == focused ? nil : zoomed,
@@ -4942,7 +4942,7 @@ final class Coordinator {
             let accept = arrange(source: "auto", kind: "auto-arrive-shown", heldOut: Dictionary(uniqueKeysWithValues: departed.map { ($0, reason) }), adding: [id],
                                  authorization: authorization.retargeted(to: record.space),
                                  otherSpace: (record.space, .shown(display: record.display)),
-                                 gridJoin: returns.isEmpty ? nil : GridJoin(returns: returns, anchor: nil, atEnd: atEnd)) { [weak self] result in
+                                 gridJoin: returns.isEmpty ? nil : GridJoin(returns: returns, atEnd: atEnd)) { [weak self] result in
                 self?.shownArrivalFinished(id, key: key, result: result)
             }
             switch accept {

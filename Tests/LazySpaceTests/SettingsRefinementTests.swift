@@ -317,13 +317,14 @@ final class SettingsRefinementTests: XCTestCase {
         Copy.language = .english
     }
 
-    /// The maximum of windows per row is a labeled popup with its explanation under it, inside the control column.
+    /// The maximum of windows per row is a labeled popup with its explanation under it, inside the control column: where windows beyond the
+    /// number go, and that new windows join at the end.
     func testMaximumWindowsPerRowShowsItsExplanationUnderThePopup() throws {
         for (language, code, label, automatic, explanation) in [
             (Language.english, "en", "Maximum windows per row:", "Automatic",
-             "Windows beyond this number go to another row."),
+             "Windows beyond this number go to another row. With a number, automatic arrangement adds new windows at the end."),
             (.japanese, "ja", "横に並べるウインドウの最大数：", "自動",
-             "指定した数を超えると、別の行に並べます。"),
+             "指定した数を超えると、別の行に並べます。数を指定した場合、自動整列では新しいウインドウを末尾に追加します。"),
         ] {
             var config = Config()
             config.language = code

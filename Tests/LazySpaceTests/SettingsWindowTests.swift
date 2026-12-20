@@ -166,6 +166,9 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(popup.itemTitles, ["Automatic"] + (1...10).map(String.init))
         XCTAssertEqual(popup.titleOfSelectedItem, "3", "the loaded value is selected")
         XCTAssertEqual(popup.accessibilityLabel(), "Maximum windows per row", "VoiceOver names the setting, not just the number")
+        XCTAssertTrue(views().compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == "Windows beyond this number go to another row. With a number, automatic arrangement adds new windows at the end."
+        }, "the explanation says where new windows go")
         popup.selectItem(withTitle: "10")
         _ = controller.perform(try XCTUnwrap(popup.action), with: popup)
         XCTAssertEqual(coordinator.config.maxColumns, 10)

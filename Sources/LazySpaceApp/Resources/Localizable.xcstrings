@@ -38587,6 +38587,65 @@
         }
       }
     },
+    "settingsWindow.withANumberAutomaticArrangement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit einer Zahl fügt die automatische Anordnung neue Fenster am Ende hinzu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With a number, automatic arrangement adds new windows at the end."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un número, la organización automática añade las ventanas nuevas al final."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec un nombre, l’organisation automatique ajoute les nouvelles fenêtres à la fin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数を指定した場合、自動整列では新しいウインドウを末尾に追加します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수를 지정하면 자동 정렬은 새 윈도우를 맨 끝에 추가합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com um número, a organização automática adiciona as janelas novas no fim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定数量时，自动排列会将新窗口添加到末尾。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定數量時，自動排列會將新視窗加入末尾。"
+          }
+        }
+      }
+    },
     "updates.askDetail" : {
       "comment" : "Arguments: 1 = `current`.",
       "extractionState" : "manual",

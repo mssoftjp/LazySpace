@@ -81,19 +81,17 @@ public final class ArrangeOperation {
     public enum ShapeRule: Equatable {
         /// The explicit arrangement: the grid of the current order with even shares, even from a custom layout.
         case rebuild
-        /// Automatic arrangements, adding a waiting window, float: a layout marked `automaticShape` keeps its rows and changes only where windows
-        /// join or leave (`Layout.gridAdding`, `Layout.gridRemoving`), rebuilt only where it must be (`followedGrid`); a custom layout stays as it is.
+        /// Automatic arrangements, adding a waiting window, float: a layout marked `automaticShape` keeps its rows and changes only when windows
+        /// join or leave (`Layout.gridAppending`, `Layout.gridRemoving`), rebuilt only where it must be (`followedGrid`); a custom layout stays as it is.
         case follow
         /// Edits: the layout the edit made, never wrapped again.
         case keep
     }
     public var shapeRule: ShapeRule = .follow
-    /// `new-window-placement = "end"`: a window joining an automatic grid goes to its true end instead of beside the focused window.
-    public var newWindowsAtEnd = false
     /// A display or launch fit: an automatic grid takes the column count that fits now, more columns as well as fewer (`followedGrid`).
     public var recountsGrid = false
-    /// How windows join an automatic grid here (`.follow`), in place of `transform`: returning windows and the window new ones go beside, from
-    /// the caller. Also for an emptied layout, whose windows then come back from empty. nil: new windows beside the focused one, or at the end.
+    /// How windows join an automatic grid here (`.follow`), in place of `transform`: returning windows and new ones, from the caller. Also for
+    /// an emptied layout, whose windows then come back from empty. nil: every window the layout lacks joins as new, at the end of the order.
     public var gridJoin: GridJoin?
     /// The rule that placed the windows joining the grid and where it started from, so a recalculation can place them again (`run`).
     private var joined: (rule: GridJoin, start: (GridRoom) -> Layout)?
@@ -107,10 +105,19 @@ public final class ArrangeOperation {
         guard let columns = options.maxColumns else { return nil }
         var unfolded = options
         unfolded.folds = false
-        return GridRoom(columns: columns) { layout in
+        var room = GridRoom(columns: columns) { layout in
             if case .fits = Planner.fit(layout, in: area, constraints: constraints, options: unfolded, maximums: maximums) { return true }
             return false
         }
+        if !maximums.isEmpty {
+            // Compare against the ratios saved by intent(after:constraints:), including space given up by capped windows.
+            room.savedLayout = { layout in
+                guard case .fits(let plan) = Planner.fit(layout, in: area, constraints: constraints, options: unfolded, maximums: maximums)
+                else { return layout }
+                return layout.packing(rects: plan.allocatedRects, shape: plan.shape, limits: (constraints, unfolded)).normalized()
+            }
+        }
+        return room
     }
 
     /// The most columns for these windows (`Planner.gridColumns`). When the dialog region alone costs columns, the region gives way, as it does
@@ -173,7 +180,7 @@ public final class ArrangeOperation {
 
     /// The windows that joined the grid in this arrangement placed again by their rule (`gridJoin`), from where they started and with what is
     /// known now, when minimums found while writing leave `layout` without room (a home that no longer has room is then not taken back whole):
-    /// only a result that tiles without folding and has no row wider than `layout`'s, so it never takes more columns. `released`: the region
+    /// keep the column bound unless only the original rows fit without folding. `released`: the region
     /// just gave way (once per arrangement), so they are placed afresh in the whole area, bounded only by `max-columns`, not by `layout`.
     private func joinedAgain(_ layout: Layout, ids: [WindowID], area: CGRect, constraints: [WindowID: SizeKnowledge], maximums: [WindowID: CGSize],
                              released: Bool = false) -> Layout? {
@@ -184,8 +191,13 @@ public final class ArrangeOperation {
         if again.automaticShape { again = followedGrid(again, area: area, constraints: constraints, maximums: maximums) }
         // `followedGrid` may have dropped the region: placed afresh in the area it left (the region gives way only once).
         if reserved, regionDropped { return joinedAgain(layout, ids: ids, area: area, constraints: constraints, maximums: maximums, released: true) }
-        guard again != layout, let wider = again.gridRows?.rows.map(\.count).max(), released || wider <= widest,
+        guard again != layout, let wider = again.gridRows?.rows.map(\.count).max(),
               gridRoom(area: area, constraints: constraints, maximums: maximums)?.fits(again) == true else { return nil }
+        if !released, wider > widest {
+            guard again.automaticShape, wider <= room.columns,
+                  Planner.fittingColumns(for: again.windowIDs, in: area, constraints: constraints, options: options, maximums: maximums) == nil
+            else { return nil }
+        }
         return again
     }
 
@@ -522,15 +534,23 @@ public final class ArrangeOperation {
         let emptied = priorLayout?.root == nil
         let join: GridJoin? = options.maxColumns == nil || shapeRule != .follow ? nil
             : emptied ? gridJoin.flatMap { join in join.returns.contains { $0.ids.contains(where: ids.contains) } ? join : nil }
-            : followsGrid ? gridJoin ?? GridJoin(added: ids, anchor: newWindowsAtEnd ? nil : focused, atEnd: newWindowsAtEnd) : nil
+            : followsGrid ? gridJoin ?? GridJoin(added: ids) : nil
         let transform = join == nil ? self.transform : nil
         if let prior = priorLayout, prior.root != nil {
             let room = followsGrid ? gridRoom(area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea)) : nil
-            let gone = Set(prior.windowIDs).subtracting(ids)
+            let priorIDs = prior.windowIDs
+            let gone = Set(priorIDs).subtracting(ids)
             var layout = prior.gridRemoving(gone, room: room)
             if let join, let room {
                 joined = (join, { prior.gridRemoving(gone, room: $0) })
-                layout = join.place(into: layout, eligible: ids, room: room)
+                let placement = join.placing(into: layout, eligible: ids, room: room)
+                layout = placement.layout
+                // Windows joining at the end, or the last window leaving, wrap the grid again as the explicit arrangement does: the region gives
+                // way when it costs columns, and the windows are then placed again in the area it leaves (`joinedAgain`).
+                let tailLeft = gone.count == 1 && priorIDs.last.map(gone.contains) == true
+                if tailLeft || placement.wrapped, options.reservesRegion {
+                    _ = gridColumns(layout.windowIDs, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea))
+                }
             } else if transform == nil {
                 // With an edit (transform), how new windows are inserted is also up to the edit.
                 let existing = inspection.targets.filter { layout.windowIDs.contains($0.id) }
@@ -586,8 +606,14 @@ public final class ArrangeOperation {
             if let join, let room = gridRoom(area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea)) {
                 let start = Layout(root: nil, automaticShape: true)
                 joined = (join, { _ in start })
-                baseLayout = join.place(into: start, eligible: ids, room: room)
+                let placement = join.placing(into: start, eligible: ids, room: room)
+                baseLayout = placement.layout
                 gridded = false
+                // Windows joining at the end of the grid built here wrap it as the explicit arrangement does: the region gives way when it costs
+                // columns (`joinedAgain` places them again in the area it leaves).
+                if placement.wrapped, options.reservesRegion {
+                    _ = gridColumns(baseLayout.windowIDs, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea))
+                }
             }
         }
         // The edit (transforming layout intent).
@@ -1062,8 +1088,7 @@ public final class ArrangeOperation {
             let reserved = !regionDropped
             dropRegionUnlessTilesFitBesideIt(plan.layout, area: snapshot.workArea, constraints: constraints, maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea))
             // Windows that joined the grid and no longer have room there with what is known now are placed again by the same rule, from the
-            // same start, before the count changes or anything floats; never into wider rows than the plan's, except afresh once the region
-            // just gave way.
+            // same start, before the count changes or anything floats.
             if !didRelieve, let again = joinedAgain(plan.layout, ids: ids, area: snapshot.workArea, constraints: constraints,
                                                     maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea), released: reserved && regionDropped) {
                 plan.layout = again

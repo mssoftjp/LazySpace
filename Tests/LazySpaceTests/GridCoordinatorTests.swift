@@ -149,8 +149,8 @@ final class GridCoordinatorTests: XCTestCase {
         XCTAssertTrue(back.automaticShape)
     }
 
-    /// `beside-focused`: a new window joins the focused window's row when it has room, else a new row on top; the other rows stay.
-    func testANewWindowJoinsTheFocusedRowOrANewTopRow() throws {
+    /// A new window goes to the end whatever has focus, and the grid is wrapped again: AB/CD with E is A/BC/DE, and with F AB/CD/EF.
+    func testANewWindowJoinsAtTheEndWhateverHasFocus() throws {
         let w = try freshGrid(4)
         XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
         system.focused = w[0]
@@ -159,9 +159,9 @@ final class GridCoordinatorTests: XCTestCase {
         system.pids[new] = 5
         coordinator.integrateProtected([new])
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[new], [w[0], w[1]], [w[2], w[3]]])
-        let first = try XCTUnwrap(system.frames[w[0]]), top = try XCTUnwrap(system.frames[new])
-        XCTAssertGreaterThan(top.width, first.width * 1.9, "the new row takes the whole width")
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]], [w[3], new]])
+        let top = try XCTUnwrap(system.frames[w[0]]), second = try XCTUnwrap(system.frames[w[1]])
+        XCTAssertGreaterThan(top.width, second.width * 1.9, "the short row on top takes the whole width")
         system.focused = new
         let next = WindowID(6)
         system.frames[next] = CGRect(x: 120, y: 200, width: 420, height: 320)
@@ -169,12 +169,12 @@ final class GridCoordinatorTests: XCTestCase {
         coordinator.integrateProtected([next])
         drain()
         let grid = try XCTUnwrap(coordinator.state.layouts["7"])
-        XCTAssertEqual(grid.gridRows?.rows, [[new, next], [w[0], w[1]], [w[2], w[3]]])
+        XCTAssertEqual(grid.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]], [new, next]])
         XCTAssertTrue(grid.automaticShape)
     }
 
-    /// `end`: a new window goes to the end of the bottom row, or into a new row at the bottom.
-    func testANewWindowGoesToTheTrueEndWithEndPlacement() throws {
+    /// `end` places a new window the same way: AB with C is A/BC.
+    func testANewWindowGoesToTheEndWithEndPlacementToo() throws {
         let w = try freshGrid(2, config: "max-columns = 2\nnew-window-placement = \"end\"\n")
         system.focused = w[0]
         let new = WindowID(3)
@@ -182,7 +182,7 @@ final class GridCoordinatorTests: XCTestCase {
         system.pids[new] = 3
         coordinator.integrateProtected([new])
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0], w[1]], [new]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], new]])
     }
 
     /// Floating a window from a row of two moves the window alone in its row into the slot; floating it back restores the home.
@@ -203,6 +203,23 @@ final class GridCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.state.layouts["7"]?.automaticShape, true)
     }
 
+    /// Floating the last window wraps the rest again (AB/CD less D is A/BC); floating it back takes AB/CD back.
+    func testFloatingTheLastWindowWrapsTheRestAndBack() throws {
+        let w = try freshGrid(4)
+        let home = try XCTUnwrap(coordinator.state.layouts["7"])
+        XCTAssertEqual(home.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
+        system.focused = w[3]
+        system.frontPID = 4
+        _ = coordinator.edit(.toggleFloat, source: "test")
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
+        system.focused = w[3]
+        _ = coordinator.edit(.toggleFloat, source: "test")
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, home.gridRows?.rows)
+        XCTAssertFalse(coordinator.state.floating["7"]?.contains(w[3]) ?? false)
+    }
+
     /// After launch, the display fit takes the column count that fits now: a saved 2 + 2 is one row of four with `max-columns = 4`.
     func testTheLaunchFitTakesTheCountThatFitsNow() throws {
         let w = (1...4).map { WindowID(UInt32($0)) }
@@ -213,7 +230,7 @@ final class GridCoordinatorTests: XCTestCase {
     }
 
     /// A window joining before the launch fit ran ends that fit, so it takes the count that fits now too: with `max-columns = 4`, the saved
-    /// 2 + 2 and the new window become 1 + 4.
+    /// 2 + 2 and the new window at the end become 1 + 4.
     func testAnArrangementBeforeTheLaunchFitTakesTheCountThatFitsNow() throws {
         let w = (1...4).map { WindowID(UInt32($0)) }
         _ = try freshGrid(4, config: "max-columns = 4\n", saved: Planner.gridLayout(w, columns: 2))
@@ -223,10 +240,11 @@ final class GridCoordinatorTests: XCTestCase {
         system.pids[new] = 5
         coordinator.integrateProtected([new])
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [new, w[1], w[2], w[3]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2], w[3], new]])
     }
 
-    /// E/AB/CD: C leaves (E takes its slot, AB/ED), then D leaves (AB/E); both come back together as E/AB/CD.
+    /// E/AB/CD: C leaves (E takes its slot, AB/ED), then D, now last, leaves (the rest wrapped again, A/BE); both come back together as
+    /// E/AB/CD.
     func testWindowsThatLeftOneAfterAnotherComeBackTogether() throws {
         let w = try freshGrid(5)
         let home = try XCTUnwrap(coordinator.state.layouts["7"])
@@ -240,7 +258,37 @@ final class GridCoordinatorTests: XCTestCase {
         system.hiddenPIDs = [4, 5]
         system.hiddenFromCensus = [w[3], w[4]]
         ticks()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[1], w[2]], [w[0]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[1]], [w[2], w[0]]])
+        system.hiddenPIDs = []
+        system.hiddenFromCensus = []
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, home.gridRows?.rows)
+    }
+
+    /// The last window leaving wraps the rest again and takes its home back when it returns: AB/CD less D (hidden) is A/BC; a window that
+    /// opens and closes meanwhile leaves A/BC as it was, and D back is AB/CD.
+    func testTheLastWindowLeavingWrapsTheRestAndComesBackHome() throws {
+        let w = try freshGrid(4)
+        let home = try XCTUnwrap(coordinator.state.layouts["7"])
+        XCTAssertEqual(home.gridRows?.rows, [[w[0], w[1]], [w[2], w[3]]])
+        arrive()
+        system.focused = w[0]
+        system.hiddenPIDs = [4]
+        system.hiddenFromCensus = [w[3]]
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
+        // E opens and closes again: A/BC with E is AB/CE, and without it A/BC again.
+        let e = WindowID(5)
+        system.frames[e] = CGRect(x: 80, y: 200, width: 420, height: 320)
+        system.pids[e] = 5
+        coordinator.integrateProtected([e])
+        drain()
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0], w[1]], [w[2], e]])
+        system.frames[e] = nil
+        system.pids[e] = nil
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
         system.hiddenPIDs = []
         system.hiddenFromCensus = []
         ticks()
@@ -268,8 +316,9 @@ final class GridCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, home.gridRows?.rows)
     }
 
-    /// A window that turns out too wide beside the focused one once written is placed again by the same rule before anything floats: A/BC with
-    /// D beside A is AD/BC, and D, at least 1380 wide on 1400, takes a new row on top (D/A/BC), which holds every minimum.
+    /// A window that turns out too wide once written is placed again by the same rule before anything floats: A/BC with D is AB/CD, and D,
+    /// at least 1380 wide on 1400 × 1100, shares no row, while one column of four is too tall; with no count holding the grid wrapped again,
+    /// the rows stay and D takes a row of its own at the bottom (A/BC/D), which holds every minimum.
     func testANewWindowFoundTooWideWhileWritingTakesTheNextPlaceInsteadOfFloating() throws {
         let area = CGRect(x: 0, y: 0, width: 1400, height: 1100)
         let w = try freshGrid(3, frames: [WindowID(1): CGRect(x: 0, y: 0, width: 1400, height: 550),
@@ -289,7 +338,11 @@ final class GridCoordinatorTests: XCTestCase {
         system.focused = w[0]
         coordinator.integrateProtected([d])
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[d], [w[0]], [w[1], w[2]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]], [d]])
+        XCTAssertFalse(coordinator.state.floating["7"]?.contains(d) ?? false)
+        // Later automatic arrangements leave it so.
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]], [d]])
         XCTAssertFalse(coordinator.state.floating["7"]?.contains(d) ?? false)
     }
 
@@ -335,8 +388,9 @@ final class GridCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.state.floating["7"]?.contains(w[3]) ?? false)
     }
 
-    /// Floating C back into AB/ED takes E/AB/CD back; when C turns out at least 1380 wide while writing, it goes where there is room instead
-    /// (C/AB/ED) and the float back still happens.
+    /// Floating C back into AB/ED takes E/AB/CD back; when C turns out at least 1380 wide while writing, its home has no room, and joining
+    /// at the end no count holds the grid wrapped again on 1400 × 1100, so the rows stay and C takes a row of its own at the bottom
+    /// (AB/ED/C): the float back still happens.
     func testFloatingBackWhenTheWindowTurnsOutTooWideGoesWhereThereIsRoom() throws {
         let w = try knownGridOfFive()
         system.focused = w[3]
@@ -350,12 +404,15 @@ final class GridCoordinatorTests: XCTestCase {
         system.focused = w[3]
         _ = coordinator.edit(.toggleFloat, source: "test")
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[3]], [w[1], w[2]], [w[0], w[4]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[1], w[2]], [w[0], w[4]], [w[3]]])
+        XCTAssertFalse(coordinator.state.floating["7"]?.contains(w[3]) ?? false)
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[1], w[2]], [w[0], w[4]], [w[3]]])
         XCTAssertFalse(coordinator.state.floating["7"]?.contains(w[3]) ?? false)
     }
 
-    /// Every window of the grid left, then they come back in one observation together with a new window: with `end`, they take their home back
-    /// and the new window goes to its end (AB/X), not the other way round.
+    /// Every window of the grid left, then they come back in one observation together with a new window: they take their home back first and
+    /// the new window goes to the end (A/BX), not the other way round.
     func testWindowsBackToAnEmptiedGridComeBeforeANewWindow() throws {
         let w = try freshGrid(2, config: "max-columns = 2\nnew-window-placement = \"end\"\n")
         XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [w])
@@ -370,11 +427,34 @@ final class GridCoordinatorTests: XCTestCase {
         system.hiddenPIDs = []
         system.hiddenFromCensus = []
         ticks()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [w, [x]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], x]])
     }
 
-    /// A window asked to join that is gone by the time the arrangement observes takes no place: A/BC with X and Y beside A, X closed meanwhile,
-    /// is AY/BC.
+    /// A custom layout keeps its own placement when it was emptied: with one per row and `end`, A/B left, then back in one observation with
+    /// a new window C, takes A/B back and C at its true end (A/B/C), not a new row on top or beside the focused window.
+    func testWindowsBackToAnEmptiedCustomLayoutTakeTheNewWindowAtTheEnd() throws {
+        let custom = Layout(root: .split(.vertical, children: [.leaf(a), .leaf(b)], ratios: [0.3, 0.7]))
+        let w = try freshGrid(2, config: "max-columns = 1\nnew-window-placement = \"end\"\n", saved: custom,
+                              frames: [a: CGRect(x: 0, y: 0, width: 1920, height: 324), b: CGRect(x: 0, y: 324, width: 1920, height: 756)])
+        arrive()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.automaticShape, false)
+        system.hiddenPIDs = [1, 2]
+        system.hiddenFromCensus = Set(w)
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.windowIDs ?? [], [])
+        let c = WindowID(3)
+        system.frames[c] = CGRect(x: 80, y: 200, width: 420, height: 320)
+        system.pids[c] = 3
+        system.focused = w[0]
+        system.hiddenPIDs = []
+        system.hiddenFromCensus = []
+        ticks()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1]], [c]])
+    }
+
+    /// A window asked to join that is gone by the time the arrangement observes takes no place: A/BC with X and Y, X closed meanwhile, is
+    /// AB/CY.
     func testAWindowGoneBeforeTheArrangementTakesNoPlace() throws {
         let w = try freshGrid(3)
         XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0]], [w[1], w[2]]])
@@ -384,7 +464,7 @@ final class GridCoordinatorTests: XCTestCase {
         system.focused = w[0]
         coordinator.integrateForeground([x, y], beside: w[0])
         drain()
-        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0], y], [w[1], w[2]]])
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [[w[0], w[1]], [w[2], y]])
     }
 
     /// C and D minimized together from E/AB/CD leave E/AB; coming back one at a time, each takes its own row back: E/AB/C, then E/AB/CD.

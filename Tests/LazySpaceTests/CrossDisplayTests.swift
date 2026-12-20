@@ -380,7 +380,7 @@ final class CrossDisplayTests: XCTestCase {
     }
 
     /// `max-columns = 2` on Space 20, shown on the other display: E/AB/CD there. C leaves for a hidden Space, and window 2 sent to 20 drops it
-    /// (AB/ED, 2 on top). 2 leaves 20 again and C, sent back to 20 within the departure memory, takes its home back: the arrival that dropped
+    /// (AB/ED, 2 at the end: A/BE/D2). 2 leaves 20 again and C, sent back to 20 within the departure memory, takes its home back: the arrival that dropped
     /// it remembered where it was.
     func testAWindowSentBackToAShownGridTakesItsHomeBack() throws {
         let e = WindowID(10), a = WindowID(11), b = WindowID(12), c = WindowID(13), d = WindowID(14)
@@ -392,7 +392,7 @@ final class CrossDisplayTests: XCTestCase {
         let result = try XCTUnwrap(send(.id(20)))
         XCTAssertEqual(result.outcome, .complete, result.message)
         for _ in 0..<6 { tick() }
-        XCTAssertEqual(coordinator.state.layouts["20"]?.gridRows?.rows, [[WindowID(2)], [a, b], [e, d]])
+        XCTAssertEqual(coordinator.state.layouts["20"]?.gridRows?.rows, [[a], [b, e], [d, WindowID(2)]])
         // 2 comes back to this display's Space and C with it; C, in front here, is sent to 20 again.
         system.spaceOf[WindowID(2)] = 7
         system.spaceOf[c] = 7

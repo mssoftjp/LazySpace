@@ -97,7 +97,7 @@ public struct PlannerOptions: Equatable {
     /// With `limitWindowWidth`, a tiled window is at most twice this wide: the full logical height of the display the area is on (points),
     /// never the work area's or a tile's. 0 means unknown, and then nothing is limited. Set by whoever knows the display, not by `Config`.
     public var screenHeight: Double = 0
-    /// `max-columns`: at most this many windows to a row (`gridRows` for a whole grid, `Layout.gridAdding` for a window joining one); nil keeps the first layout's rows above.
+    /// `max-columns`: at most this many windows to a row (`gridRows` for a whole grid, `Layout.gridAppending` for windows joining one); nil keeps the first layout's rows above.
     public var maxColumns: Int? = nil
     /// Width reserved on the right for the dialog region (region plus gap); 0 for none.
     public var reservedRight: Double = 0

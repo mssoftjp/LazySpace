@@ -902,7 +902,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         maxColumnsPopup.target = self; maxColumnsPopup.action = #selector(controlChanged)
         maxColumnsPopup.setAccessibilityLabel(L(.settingsWindowMaximumWindowsPerRow))
         form.addLabeled(L(.settingsWindowMaximumWindowsPerRow), SettingsForm.controlColumn(
-            maxColumnsPopup, explanation: L(.settingsWindowWindowsBeyondThisNumberGo), columnWidth: form.controlColumnWidth))
+            maxColumnsPopup,
+            explanation: L(.settingsWindowWindowsBeyondThisNumberGo) + Copy.sentenceSeparator + L(.settingsWindowWithANumberAutomaticArrangement),
+            columnWidth: form.controlColumnWidth))
         form.addLabeled(L(.settingsWindowBorder), borderBox)
         borderWidthRow = form.addLabeled(L(.settingsWindowBorderWidth), numberedControl(borderWidthField, unit: L(.settingsWindowBorderWidthUnit), error: borderWidthError))
         borderColorRow = form.addLabeled(L(.settingsWindowBorderColor), borderColorWell)

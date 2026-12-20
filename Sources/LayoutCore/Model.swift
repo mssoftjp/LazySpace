@@ -368,43 +368,71 @@ public struct Layout: Equatable, Codable {
     /// `room` (an automatic `max-columns` grid) takes an automatic home back whole only when it has room for it, keeping the shares of rows that
     /// did not change meanwhile (`keepingShares`), and otherwise puts a window where the grid has room (`gridReturning`).
     /// `grid` (`max-columns` is set) takes `home` back whole only with the same intent (`sameIntent(as:)`), and also when the current layout is
-    /// `home` without the windows removed with a single window moved into the slot (`gridCompacted`).
+    /// `home` without the windows removed with a single window moved into the slot (`gridCompacted`), or, with `room`, wrapped again after its
+    /// last window left (`gridTailRemoved`).
     public func returning(_ ids: [WindowID], home: Layout, room: GridRoom? = nil, grid: Bool = false) -> Layout {
-        let set = Set(ids)
-        let apart = { ids.reduce(self) { $0.returning($1, home: home, room: room, grid: grid) } }
-        guard set.isSubset(of: Set(home.windowIDs)), !grid || sameIntent(as: home), isHome(home, without: set, grid: grid) else { return apart() }
-        return takingBack(home, room: room, unless: apart)
+        placementReturning(ids, home: home, room: room, grid: grid).layout
     }
 
     public func returning(_ id: WindowID, home: Layout, room: GridRoom? = nil, grid: Bool = false) -> Layout {
-        guard home.windowIDs.contains(id) else { return room.map { gridAdding(id, beside: nil, atEnd: false, room: $0) } ?? inserting(id) }
-        let apart = {
-            var next = room.map { gridReturning(id, home: home, room: $0) }
-                ?? home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
+        returning([id], home: home, room: room, grid: grid)
+    }
+
+    /// Report the actual choice. Returning beside a neighbor can produce the same rows as appending, but only an append
+    /// should reconsider the column count beside the dialog region.
+    func placementReturning(_ ids: [WindowID], home: Layout, room: GridRoom?, grid: Bool) -> (layout: Layout, wrapped: Bool) {
+        let missing = Set(ids)
+        let back = restoredHome(home, without: missing, room: room, grid: grid)
+        if let back, !home.automaticShape || room?.fits(back) != false { return (back, false) }
+
+        var next = self
+        var wrapped = false
+        if ids.count > 1 {
+            for id in ids {
+                let placement = next.placementReturning([id], home: home, room: room, grid: grid)
+                next = placement.layout
+                wrapped = wrapped || placement.wrapped
+            }
+        } else if let id = ids.first {
+            if let room {
+                if let nearby = gridReturning(id, home: home, room: room) {
+                    next = nearby
+                } else {
+                    next = gridAppending([id], room: room)
+                    wrapped = automaticShape
+                }
+            } else {
+                next = home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
+            }
             if next.leftoverHeights[id] == nil, let height = home.leftoverHeights[id], height > 0 {
                 next.leftoverHeights[id] = height
             }
-            return next.normalized()
+            next = next.normalized()
         }
-        guard !grid || sameIntent(as: home), isHome(home, without: [id], grid: grid) else { return apart() }
-        return takingBack(home, room: room, unless: apart)
+        // Keep the original home if even a different placement has no room.
+        if let back, let room, !room.fits(next) { return (back, false) }
+        return (next, wrapped)
     }
 
-    /// `home` taken back whole. In an automatic grid (`room`), with the shares its rows have now (`keepingShares`), and only while it has room
-    /// for it with what is known now: otherwise the windows go `apart`, where there is room, unless that has none either. Any other home as it was.
-    private func takingBack(_ home: Layout, room: GridRoom?, unless apart: () -> Layout) -> Layout {
-        guard let room, home.automaticShape else { return home.normalized() }
-        let back = home.keepingShares(of: self)
-        if room.fits(back) { return back }
-        let other = apart()
-        return room.fits(other) ? other : back
-    }
-
-    /// Whether this layout is `home` without `ids`: removed plainly, or (`grid`) by the rule that moved a single window into the slot.
-    private func isHome(_ home: Layout, without ids: Set<WindowID>, grid: Bool) -> Bool {
-        if Layout.sameShape(root, home.removing(ids, keepHeights: ids).root) { return true }
-        guard grid, home.automaticShape, let moved = home.gridCompacted(ids, keepHeights: ids) else { return false }
-        return Layout.sameShape(root, moved.root)
+    /// Try the home with the changes made while the windows were away. After a tail removal, compare row membership
+    /// independently of resized splits and use the same wrap to identify edits to the shares.
+    private func restoredHome(_ home: Layout, without ids: Set<WindowID>, room: GridRoom?, grid: Bool) -> Layout? {
+        guard ids.isSubset(of: Set(home.windowIDs)), !grid || sameIntent(as: home) else { return nil }
+        // The configured column limit may have changed while the window was away. Reconstruct the
+        // wrap from the surviving rows, then judge the restored home in today's available space.
+        if grid, home.automaticShape, let room, ids.count == 1, let last = home.windowIDs.last, ids.contains(last),
+           let rows = gridRows?.rows, let columns = rows.map(\.count).max() {
+            let rest = Array(home.windowIDs.dropLast())
+            if rows == Planner.gridRows(rest, columns: columns) {
+                let wrapped = home.gridWrapped(rest, columns: columns, room: room)
+                return home.keepingShares(of: self, since: room.savedLayout(wrapped))
+            }
+        }
+        if !Layout.sameShape(root, home.removing(ids, keepHeights: ids).root) {
+            guard grid, home.automaticShape, let moved = home.gridCompacted(ids, keepHeights: ids),
+                  Layout.sameShape(root, moved.root) else { return nil }
+        }
+        return room != nil && home.automaticShape ? home.keepingShares(of: self) : home.normalized()
     }
 
     /// Whether `home` can be taken back whole: LazySpace made both structures or neither (`automaticShape`). When that changed since (an
