@@ -277,6 +277,46 @@ final class SettingsRefinementTests: XCTestCase {
         Copy.language = .english
     }
 
+    /// The width limit always shows why it exists, as a secondary caption aligned with the checkbox title.
+    func testWidthLimitShowsItsPurposeUnderTheCheckbox() throws {
+        for (language, code, title, purpose) in [
+            (Language.english, "en", "Limit window width to twice its height",
+             "Keeps windows from getting too wide on screens such as ultrawide displays."),
+            (.japanese, "ja", "ウインドウの幅を高さの2倍までにする",
+             "ウルトラワイドモニターなどで、ウインドウが横に広がりすぎるのを防ぎます。"),
+        ] {
+            var config = Config()
+            config.language = code
+            try load(config)
+            Copy.language = language
+            controller.refresh()
+            controller.visibleHeightForLayout = 800
+            try select(.layout)
+            controller.window?.contentView?.layoutSubtreeIfNeeded()
+            let form = try XCTUnwrap(views().compactMap { $0 as? SettingsForm }.first)
+            let box = try XCTUnwrap(views().compactMap { $0 as? NSButton }.first { $0.title == title }, code)
+            XCTAssertEqual(box.state, .off, code)
+            let caption = try XCTUnwrap(views().compactMap { $0 as? NSTextField }.first { $0.stringValue == purpose }, code)
+            XCTAssertFalse(caption.isHiddenOrHasHiddenAncestor, code)
+            XCTAssertEqual(caption.textColor, .secondaryLabelColor, code)
+            XCTAssertEqual(caption.font?.pointSize, 11, code)
+            let column = try XCTUnwrap(box.superview, code)
+            XCTAssertEqual(column.frame.width, form.controlColumnWidth, accuracy: 0.5, code)
+            // Same placement as the other checkbox explanation on this pane, inside the control column.
+            let reference = try XCTUnwrap(views().compactMap { $0 as? NSTextField }.first {
+                $0.stringValue == L(.settingsWindowKeepsWindowsLikeCalculatorOr)
+            }, code)
+            let captionFrame = caption.convert(caption.alignmentRect(forFrame: caption.bounds), to: column)
+            let referenceFrame = reference.convert(reference.alignmentRect(forFrame: reference.bounds), to: try XCTUnwrap(reference.superview?.superview, code))
+            XCTAssertGreaterThan(captionFrame.minX, 8, "\(code): indented to the title text, not the checkbox")
+            XCTAssertEqual(captionFrame.minX, referenceFrame.minX, accuracy: 0.5, "\(code): aligned with the other explanation")
+            XCTAssertLessThanOrEqual(captionFrame.maxX, column.bounds.maxX + 0.5, code)
+            let fitting = caption.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: captionFrame.width, height: 1000)).height ?? 0
+            XCTAssertGreaterThanOrEqual(captionFrame.height + 0.5, fitting, "\(code): the caption wraps without clipping")
+        }
+        Copy.language = .english
+    }
+
     func testPlacementPreviewFollowsThePopup() throws {
         try load(Config())
         controller.visibleHeightForLayout = 800

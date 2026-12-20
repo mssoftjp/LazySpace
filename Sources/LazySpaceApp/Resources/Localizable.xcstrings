@@ -34504,6 +34504,65 @@
         }
       }
     },
+    "settingsWindow.keepsWindowsFromGettingToo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verhindert, dass Fenster etwa auf Ultrawide-Monitoren zu breit werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps windows from getting too wide on screens such as ultrawide displays."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evita que las ventanas se vuelvan demasiado anchas en pantallas como los monitores ultrapanorámicos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évite que les fenêtres deviennent trop larges sur des écrans comme les moniteurs ultra-larges."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウルトラワイドモニターなどで、ウインドウが横に広がりすぎるのを防ぎます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "울트라와이드 모니터 등에서 윈도우가 지나치게 넓어지지 않게 합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evita que as janelas fiquem largas demais em telas como monitores ultrawide."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "避免窗口在超宽显示器等屏幕上变得过宽。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "避免視窗在超寬螢幕等顯示器上變得過寬。"
+          }
+        }
+      }
+    },
     "settingsWindow.keepsWindowsLikeCalculatorOr" : {
       "extractionState" : "manual",
       "localizations" : {

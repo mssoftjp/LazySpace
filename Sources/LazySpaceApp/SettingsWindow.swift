@@ -883,7 +883,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         limitWidthBox.title = L(.settingsWindowLimitWindowWidth)
         limitWidthBox.target = self
         limitWidthBox.action = #selector(controlChanged)
-        form.addPlain(SettingsForm.checkboxColumn(limitWidthBox, explanation: nil, columnWidth: form.controlColumnWidth))
+        form.addPlain(SettingsForm.checkboxColumn(
+            limitWidthBox,
+            explanation: L(.settingsWindowKeepsWindowsFromGettingToo),
+            columnWidth: form.controlColumnWidth
+        ))
         form.addLabeled(L(.settingsWindowWindowSpacing), numberedControl(gapField, unit: L(.settingsWindowGapUnit), error: gapError))
         form.addLabeled(L(.settingsWindowPlaceNewWindows), placementRow)
         form.addLabeled(L(.settingsWindowBorder), borderBox)
