@@ -12,13 +12,17 @@ public struct Census: Equatable {
     public var bounds: [WindowID: CGRect]
     /// The front app's frontmost window (from CGWindowList order, no AX). Used for the insertion point and focus history.
     public var frontWindow: WindowID?
+    /// Whether the on-screen window list was read. Without it, `windows` is empty and says nothing about this Space.
+    public var windowListAvailable: Bool
 
-    public init(windows: [WindowID: Int32], frontmostPID: Int32?, spaceID: UInt64?, bounds: [WindowID: CGRect] = [:], frontWindow: WindowID? = nil) {
+    public init(windows: [WindowID: Int32], frontmostPID: Int32?, spaceID: UInt64?, bounds: [WindowID: CGRect] = [:], frontWindow: WindowID? = nil,
+                windowListAvailable: Bool = true) {
         self.windows = windows
         self.frontmostPID = frontmostPID
         self.spaceID = spaceID
         self.bounds = bounds
         self.frontWindow = frontWindow
+        self.windowListAvailable = windowListAvailable
     }
 }
 

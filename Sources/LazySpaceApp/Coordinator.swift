@@ -462,6 +462,10 @@ final class Coordinator {
     private var nextTickDeadline: DispatchTime = .distantFuture
     /// After an AX hint, observe at a short interval until this time.
     private var wakeUntil: DispatchTime = .now()
+    /// Whether the last tick stopped at a window list it could not read (operations queue). The settlement barrier reads it after its own tick.
+    private var tickListUnread = false
+    /// After a window list could not be read, `scheduleNextTick` brings nothing forward until this time (the regular retry). Operations queue.
+    private var unreadRetryUntil = DispatchTime(uptimeNanoseconds: 0)
     private var wake: WakeObserver?
     /// Window IDs known from kAXWindowCreated, to skip one stability check, with the time of the announcement.
     /// Written on main, read and consumed on the operations queue, under `lock`.
@@ -1376,11 +1380,13 @@ final class Coordinator {
     }
 
     /// Runs the operation body on the operation queue. A test can make that body finish before acceptance returns.
+    /// An operation that runs ends the hold after an unread list (`noteUnreadList`), so its own follow-up observation is not held back.
     private func performOnOperationQueue(_ body: @escaping () -> Void) {
+        let run = { [self] in unreadRetryUntil = DispatchTime(uptimeNanoseconds: 0); body() }
         if completeSynchronouslyForTesting, DispatchQueue.getSpecific(key: queueToken) == nil {
-            queue.sync(execute: body)
+            queue.sync(execute: run)
         } else {
-            queue.async(execute: body)
+            queue.async(execute: run)
         }
     }
 
@@ -1408,10 +1414,15 @@ final class Coordinator {
             if settleDeferred { blockers.append(.deferred) }
             lock.lock(); let pending = pendingAutoStart != nil; let revision = settleRevision; lock.unlock()
             if pending { blockers.append(.autoStart) }
-            if settleCensus != current || !blockers.isEmpty || revision != observedSettleRevision || now.timeIntervalSince(settleLastObserved) > 2 { settleSince = now }
+            // An unread list is never compared: two of them are not two equal observations of an empty Space.
+            // A read that failed in the tick above counts too, even when this read succeeds: that tick observed nothing.
+            // A read failed since the last barrier has already discarded `settleCensus` (`noteUnreadList`).
+            let unread = tickListUnread || !current.windowListAvailable
+            if unread || settleCensus != current || !blockers.isEmpty || revision != observedSettleRevision
+                || now.timeIntervalSince(settleLastObserved) > 2 { settleSince = now }
             observedSettleRevision = revision
             settleLastObserved = now
-            settleCensus = current
+            settleCensus = unread ? nil : current
             let stableFor = now.timeIntervalSince(settleSince)
             if stableFor < max(arrivalDwell, quietInterval) { blockers.append(.observing) }
             completion(ControlPort.Settlement(settled: blockers.isEmpty, spaceID: current.spaceID, observedAt: now,
@@ -1562,11 +1573,13 @@ final class Coordinator {
                 }
             }
             // The window list is read outside the lock; only failed automatic integrations use it, to count retries at the same frame.
-            let failedIntegrateBounds: [WindowID: CGRect]?
+            // An unread list gives no frames: nothing is recorded (a failure or backoff counted at a stale frame would spend the window's tries), and
+            // the 50 ms follow-up tick is skipped and an earlier tick already booked is put back, so each retry waits for a regular tick that reads the list.
+            var failedIntegrateBounds: [WindowID: CGRect]?
+            var failedIntegrateUnread = false
             if kind == "auto-integrate", result.outcome != .complete {
-                failedIntegrateBounds = takeCensus(result.spaceID).bounds
-            } else {
-                failedIntegrateBounds = nil
+                let census = takeCensus(result.spaceID)
+                if census.windowListAvailable { failedIntegrateBounds = census.bounds } else { failedIntegrateUnread = true; noteUnreadList() }
             }
             if let region {
                 // Record: region numbers (no titles).
@@ -1672,7 +1685,8 @@ final class Coordinator {
                 }
             }
             lastFocusRefresh = .distantPast
-            scheduleNextTick(after: 0.05) // observe sooner right after windows moved (border and history follow)
+            // Observe sooner right after windows moved (border and history follow); not after a failed integration whose list was unread (above).
+            if !failedIntegrateUnread { scheduleNextTick(after: 0.05) }
             // Placed windows leave the "unplaced" display; failures do not go to waiting either.
             // Windows left unplaced are inserted again by the same rule the next time this Space is quiet.
             for t in result.targets where result.outcome == .complete || t.status == .gone {
@@ -1891,7 +1905,7 @@ final class Coordinator {
             guard !remaining.isEmpty else { return }
             // If the Space changed (the OS moved to a window on another Space, for example), do nothing; never pull back.
             let census = self.takeCensus(self.system.currentSpaceID())
-            guard census.spaceID == result.spaceID, !self.system.mouseButtonDown,
+            guard census.windowListAvailable, census.spaceID == result.spaceID, !self.system.mouseButtonDown,
                   focusAuthorization.interruptionReason(system: self.system, control: self.control) == nil else { return }
             // If a vanished window is back in the list, it did not close; focus stays.
             if gone.contains(where: { census.windows[$0] != nil }) { return }
@@ -1908,7 +1922,10 @@ final class Coordinator {
             // If the OS moved focus to a window on this Space (including other apps' and floating windows), do nothing.
             // If focus stays on the vanished window and that window still exists, it did not close, so do nothing.
             if let focused = self.system.focusedWindowID() {
-                if self.takeCensus(result.spaceID).windows[focused] != nil { return }
+                // Without a readable list, whether macOS already focused a window here is unknown: focus is not taken from it.
+                let here = self.takeCensus(result.spaceID)
+                guard here.windowListAvailable else { return }
+                if here.windows[focused] != nil { return }
                 if gone.contains(focused), self.system.windowRecords([focused])?[focused] != nil { return }
             }
             // The remaining window nearest the vanished window's frame (center distance), or the first candidate if no vanished frame was recorded.
@@ -2098,7 +2115,10 @@ final class Coordinator {
             return runWindowState(focused, command == .fullscreen ? .fullscreen : .minimized, source: source, authorization: authorization, desiredState: desiredState, requireFocus: target == nil)
         case .undo:
             // undo restores only the layout tree (structure and ratios), leaving floating, zoom, and waiting state alone.
-            let alive = Set(takeCensus(system.currentSpaceID()).windows.keys)
+            let census = takeCensus(system.currentSpaceID())
+            // Without a readable list, which windows remain is unknown; the history stays for the next try.
+            guard census.windowListAvailable else { return .refused(L(.coordinatorNotRunBecauseTheTarget), code: .targetsChanged) }
+            let alive = Set(census.windows.keys)
             lock.lock()
             var history = layoutHistory[spaceKey] ?? []
             // Skip entries equal to the current intent (compared without vanished and floating windows).
@@ -2164,7 +2184,11 @@ final class Coordinator {
         case .focus(let d):
             // Strip dialogs (with identity, membership, and process confirmed) also serve as neighbor candidates and focus origins.
             let space = system.currentSpaceID()
-            let live = regionLiveMemberIdentities(takeCensus(space), space: space)
+            let census = takeCensus(space)
+            // Without a readable list, strip dialogs cannot be confirmed, and the tiles alone could name another window than the neighbor: refused
+            // when the Space has any. Without members, the tiles are the whole answer, so focus works as before.
+            guard census.windowListAvailable || !regionHasMembers(space) else { return .refused(L(.coordinatorNotRunBecauseTheTarget), code: .targetsChanged) }
+            let live = regionLiveMemberIdentities(census, space: space)
             let members = live.mapValues(\.frame)
             if members[focused] == nil, let why = requireManaged() { return why.accept }
             // Neighbors come from the saved layout intent's frames; repeated presses walk within the same observation.
@@ -2973,7 +2997,8 @@ final class Coordinator {
             // After the report the count naturally rises, so only the front observation decides (our own report is never mistaken for an intervening activation).
             if activationCount() != context.activations, !ownActivationReported() { return false }
             let census = takeCensus(source)
-            guard let front = census.frontmostPID, front == context.acceptedFrontPID || front == candidate.pid else { return false }
+            // Without a readable list, another window come forward would go unseen: nothing is restored.
+            guard census.windowListAvailable, let front = census.frontmostPID, front == context.acceptedFrontPID || front == candidate.pid else { return false }
             if let window = census.frontWindow, window != context.sentWindow, window != candidate.window { return false }
             return true
         }
@@ -3253,6 +3278,8 @@ final class Coordinator {
     func testingAnnouncedWindows() -> Set<WindowID> { lock.lock(); defer { lock.unlock() }; return Set(announcedWindows.keys) }
     /// For tests, on the operations queue: seconds until the next scheduled tick.
     func testingNextTickDelay() -> TimeInterval { Double(Int64(nextTickDeadline.uptimeNanoseconds) - Int64(DispatchTime.now().uptimeNanoseconds)) / 1e9 }
+    /// An AX hint (window created, focus moved) as the wake observer delivers it.
+    func testingWakeFromAX() { wakeFromAX() }
 
     /// Queue length, for tests.
     var pendingUserWork: Int { lock.lock(); defer { lock.unlock() }; return userQueue.count }
@@ -3585,11 +3612,35 @@ final class Coordinator {
 
     /// Brings the next tick forward (right after an observed change or an AX hint), unless one is already scheduled sooner.
     /// Called on the operations queue.
+    /// Brings nothing forward while an unread list waits for its regular retry (`noteUnreadList`).
     private func scheduleNextTick(after delay: TimeInterval) {
-        let deadline = DispatchTime.now() + max(0.05, min(delay, tickInterval))
+        let now = DispatchTime.now()
+        guard now >= unreadRetryUntil else { return }
+        let deadline = now + max(0.05, min(delay, tickInterval))
         guard deadline < nextTickDeadline else { return }
         nextTickDeadline = deadline
         autoTimer?.schedule(deadline: deadline, repeating: tickInterval)
+    }
+
+    /// Stops a tick at a window list it could not read: hides the border (as without a front window) and puts the next tick back at the regular
+    /// interval, even if an AX hint or a moving window had brought it forward, so a list that keeps failing never runs the fast loop. Operations queue.
+    private func stopTickAtUnreadList() {
+        tickListUnread = true
+        publishFocusFrame(nil)
+        noteUnreadList()
+    }
+
+    /// Any window list that could not be read (the tick's, the look at new windows, the arrival's retention, the read after a failed integration): the settlement
+    /// barrier's last observation is discarded, so its stable time starts over from the next readable one, and the next tick goes back to the
+    /// regular interval, which nothing brings forward until then (`scheduleNextTick`). A hold already running keeps its deadline, so the retry
+    /// never comes later than the regular interval after the first failure. The next tick or an operation ends the hold. Takes no lock; operations queue.
+    private func noteUnreadList() {
+        settleCensus = nil
+        let now = DispatchTime.now()
+        guard now >= unreadRetryUntil else { return }
+        nextTickDeadline = now + tickInterval
+        unreadRetryUntil = nextTickDeadline
+        autoTimer?.schedule(deadline: nextTickDeadline, repeating: tickInterval)
     }
 
     /// AX notifications (front app window creation, focus moves). No decisions; only brings the next observation forward.
@@ -3692,6 +3743,8 @@ final class Coordinator {
 
     /// Every 0.5 s (0.15 s right after a change). No AX; only CGWindowList differences.
     func tick() {
+        tickListUnread = false
+        unreadRetryUntil = DispatchTime(uptimeNanoseconds: 0) // a new attempt; a failed read below holds the next one again
         if servicesStarted { checkConfigFile() }
         observeTrust()
         if waitOutScreenLock() { return }
@@ -3761,6 +3814,10 @@ final class Coordinator {
         // Focus history and the border are used by manual arrangement too, so they are read before the automatic-arrangement check.
         let spaceBefore = system.currentSpaceID()
         var current = takeCensus(spaceBefore)
+        // An unread list is no observation: nothing here (history, retention, routing, baseline) takes its empty set for the Space's windows.
+        // The border is hidden, as without a front window, so it never stays at a frame that may belong to a Space left meanwhile.
+        // The next try waits for the regular interval, so a list that keeps failing never runs the fast loop.
+        guard current.windowListAvailable else { stopTickAtUnreadList(); return }
         guard let spaceBefore, system.currentSpaceID() == spaceBefore else { lastSeen = nil; publishFocusFrame(nil); scheduleNextTick(after: fastTickInterval); return }
         let spaceKey = String(spaceBefore)
         driftReference = lastTickBounds
@@ -3776,13 +3833,20 @@ final class Coordinator {
         // Reads only the window list, bounded, and writes no windows; independent of automatic arrangement and pause. Once per arrival.
         // If the Space or input changed meanwhile, do not act on the stale observation and leave it to the next tick; otherwise retake the observation and continue.
         if settledOnSpace, elementsRetainedOn != spaceBefore, !isBusy {
-            elementsRetainedOn = spaceBefore
             let inputBefore = system.inputActivityCount
-            system.retainElements(for: Set(current.windows.keys), deadline: Date().addingTimeInterval(0.5))
+            // Spent only once the retention read its own full window list; otherwise the next tick tries again, at the regular interval
+            // like any failed read (`noteUnreadList`). This tick goes on with its own readable census.
+            if system.retainElements(for: Set(current.windows.keys), deadline: Date().addingTimeInterval(0.5)) {
+                elementsRetainedOn = spaceBefore
+            } else {
+                noteUnreadList()
+            }
             guard system.currentSpaceID() == spaceBefore, system.inputActivityCount == inputBefore, !system.mouseButtonDown else {
                 scheduleNextTick(after: fastTickInterval); return
             }
             current = takeCensus(spaceBefore)
+            // An unread retake stops this tick like an unread first read (the retention itself used the first read's windows).
+            guard current.windowListAvailable else { stopTickAtUnreadList(); return }
             // The retaken observation also checks the Space after reading, like the first.
             guard system.currentSpaceID() == spaceBefore, system.inputActivityCount == inputBefore else { scheduleNextTick(after: fastTickInterval); return }
         }
@@ -4387,9 +4451,11 @@ final class Coordinator {
             lock.unlock()
             return false
         }
-        for id in needsLook where firstLooked[id] == nil { firstLooked[id] = backoffNow }
         // Only the windows looked at are read, so an app that does not answer elsewhere on the Space does not stall the look.
         let snap = system.snapshot(limitingTo: Set(needsLook))
+        // Without the full window list every window would look missing: nothing is recorded (no first look, no backoff), and a later tick looks again.
+        guard snap.windowListAvailable else { noteUnreadList(); return false }
+        for id in needsLook where firstLooked[id] == nil { firstLooked[id] = backoffNow }
         guard snap.spaceID == current.spaceID, system.currentSpaceID() == current.spaceID else { return false }
         let standard = Set(TargetSelection.inspect(snap, appRule: { cfg.tilingExclusionReason(bundleID: $0.app, title: $0.title) }).targets.map(\.id))
         var transient: [WindowID] = []
@@ -5579,6 +5645,13 @@ final class Coordinator {
             live[member.id] = (frame, member.pid)
         }
         return live
+    }
+
+    /// Whether the Space has saved strip dialogs that `regionLiveMemberIdentities` would look at, without observing them.
+    private func regionHasMembers(_ space: UInt64?) -> Bool {
+        guard let space else { return false }
+        lock.lock(); defer { lock.unlock() }
+        return regionActiveLocked() && !(state.dialogRegions?[String(space)]?.members ?? []).isEmpty
     }
 
     /// Whether the window is waiting for an observation retry (read under lock).

@@ -240,7 +240,10 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
     var censusBounds: [WindowID: CGRect] = [:]
     /// The census also lists windows of `shownSpaces`, which are on screen on another display, as CGWindowList does.
     var censusListsShownSpaces = false
+    /// The census's on-screen window list could not be read: no windows, and the list is reported unavailable (the front app is still known).
+    var censusListUnreadable = false
     func census(_ space: UInt64?) -> Census {
+        if censusListUnreadable { return Census(windows: [:], frontmostPID: frontPID, spaceID: space, windowListAvailable: false) }
         let visible = frames.filter { onSpace($0.key, space) || (censusListsShownSpaces && !hiddenFromCensus.contains($0.key) && spaceOf[$0.key].map(shownSpaces.contains) == true) }
         return Census(windows: Dictionary(uniqueKeysWithValues: visible.keys.map { ($0, pids[$0] ?? Int32(1)) }), frontmostPID: frontPID,
                       spaceID: space, bounds: visible.merging(censusBounds.filter { visible[$0.key] != nil }) { _, seen in seen }, frontWindow: frontWindow ?? focused)
@@ -299,7 +302,9 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
         return CGWindowRecord(id: id.raw, pid: pids[id] ?? 1, layer: recordLayers[id] ?? 0, bounds: bounds, alpha: recordAlphas[id] ?? 1, onScreen: true)
     }
 
+    var windowRecordsCalls = 0
     func windowRecords(_ ids: Set<WindowID>) -> [WindowID: CGWindowRecord]? {
+        windowRecordsCalls += 1
         guard !windowListUnavailable else { return nil }
         var out: [WindowID: CGWindowRecord] = [:]
         for id in ids {

@@ -773,6 +773,22 @@ final class SendToSpaceTests: XCTestCase {
         }
     }
 
+    /// The window list stops being readable once the candidate was observed, right before the raise: another window come forward would go unseen,
+    /// so nothing is raised and the send stays successful with a note.
+    func testRestorationFailsClosedWhenTheListCannotBeRead() throws {
+        make()
+        sender()
+        system.onSnapshot = { [unowned self] in
+            if case .some(.some(let scope)) = system.snapshotScopes.last, scope == [WindowID(1)] { system.censusListUnreadable = true }
+        }
+        let result = try XCTUnwrap(send())
+        XCTAssertEqual(result.outcome, .complete, result.message)
+        XCTAssertTrue(result.message.contains("The previous window was not brought forward."), result.message)
+        XCTAssertTrue(system.censusListUnreadable, "the candidate was observed")
+        XCTAssertTrue(system.raiseGuards.isEmpty, "nothing was raised")
+        XCTAssertEqual(system.frontPID, 102)
+    }
+
     /// Our own activation notification raising the activation count is not mistaken for an intervening one (the notification is received before the gate check).
     func testOwnActivationDoesNotFailRestoration() throws {
         make()

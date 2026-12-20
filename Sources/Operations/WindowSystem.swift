@@ -243,7 +243,8 @@ public protocol WindowSystem: AnyObject {
     /// nil otherwise (no element, gate false, no window, AX refusal or timeout, no app). Implementations taking `activated` must keep this.
     func raise(_ id: WindowID, timeout: TimeInterval, activateIf: @escaping () -> Bool, activated: ((Int32?) -> Void)?) -> WriteResult
     /// Retains AX elements of current-Space windows within the deadline (no frames, state, or titles read), for raising or writing them after they become invisible.
-    func retainElements(for ids: Set<WindowID>, deadline: Date)
+    /// False only when its own full window list could not be read, so the caller tries again later; an empty set or apps that do not answer in time return true.
+    func retainElements(for ids: Set<WindowID>, deadline: Date) -> Bool
     /// Close by explicit user action (presses the close button; the app may show a confirmation dialog).
     func close(_ id: WindowID, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult
     /// Toggles full screen or minimize by explicit user action (one AX attribute).
@@ -273,8 +274,8 @@ public extension WindowSystem {
     func raise(_ id: WindowID, timeout: TimeInterval, activateIf: @escaping () -> Bool) -> WriteResult {
         raise(id, timeout: timeout, activateIf: activateIf, activated: nil)
     }
-    /// Defaults to a narrowed observation (for test implementations).
-    func retainElements(for ids: Set<WindowID>, deadline: Date) { _ = snapshot(limitingTo: ids) }
+    /// Defaults to a narrowed observation (for test implementations), false when it could not read the full window list.
+    func retainElements(for ids: Set<WindowID>, deadline: Date) -> Bool { snapshot(limitingTo: ids).windowListAvailable }
     func writeFrame(_ id: WindowID, frame: CGRect, timeout: TimeInterval) -> WriteResult {
         writeFrame(id, frame: frame, timeout: timeout, shouldContinue: { true })
     }

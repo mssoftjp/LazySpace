@@ -366,13 +366,13 @@ public final class MacWindowSystem: WindowSystem {
     /// Reads the window lists once and only retains elements. Per-app queries run in parallel, each request checks the time left until the deadline, and stops when none is left.
     /// Only windows whose SkyLight membership is the current Space alone are retained (no current-Space origin for windows visible on another display).
     /// If the Space changed during collection, nothing is retained. Unresponsive apps are dropped (observation backoff is left to normal observation).
-    public func retainElements(for ids: Set<WindowID>, deadline: Date) {
-        guard !ids.isEmpty, AXTrust.isTrusted(), let spaces, let active = spaces.activeSpace() else { return }
-        let fullList = WindowList.allIfAvailable()
-        let cgWindows = fullList ?? [:]
-        // This runs on every arrival even while paused; drop elements of closed windows here too (only when the list was read).
+    /// False only when the full window list could not be read (nothing can be matched without it), so the caller tries again.
+    public func retainElements(for ids: Set<WindowID>, deadline: Date) -> Bool {
+        guard !ids.isEmpty, AXTrust.isTrusted(), let spaces, let active = spaces.activeSpace() else { return true }
+        guard let cgWindows = WindowList.allIfAvailable() else { return false }
+        // This runs on every arrival even while paused; drop elements of closed windows here too.
         lock.lock()
-        for id in Self.closedCacheEntries(Set(cache.keys), allWindows: fullList.map { Set($0.keys) }) { cache[id] = nil }
+        for id in Self.closedCacheEntries(Set(cache.keys), allWindows: Set(cgWindows.keys)) { cache[id] = nil }
         lock.unlock()
         let me = ProcessInfo.processInfo.processIdentifier
         let wanted = ids.filter { cgWindows[$0.raw] != nil && spaces.spaces(for: $0.raw) == [active] }
@@ -382,7 +382,7 @@ public final class MacWindowSystem: WindowSystem {
             guard let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular, !app.isTerminated else { return nil }
             return (pid: pid, app: app)
         }
-        guard !apps.isEmpty else { return }
+        guard !apps.isEmpty else { return true }
         let readTimeout = readTimeout
         let collect = NSLock()
         var found: [WindowID: Cached] = [:]
@@ -424,10 +424,11 @@ public final class MacWindowSystem: WindowSystem {
             // Stop once the missing windows are found: a stalled lookup on another child would use up the time, and a Space switch meanwhile drops what was found.
             _ = retain(children, until: missing)
         }
-        guard spaces.activeSpace() == active else { return }
+        guard spaces.activeSpace() == active else { return true }
         lock.lock()
         for (k, v) in found { cache[k] = v }
         lock.unlock()
+        return true
     }
 
     private func cached(_ id: WindowID) -> Cached? {

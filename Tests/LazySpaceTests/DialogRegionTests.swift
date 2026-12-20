@@ -997,6 +997,20 @@ final class DialogRegionCoordinatorTests: XCTestCase {
         XCTAssertEqual(system.focused, WindowID(5))
     }
 
+    /// Without a readable window list, strip dialogs cannot be confirmed as neighbors: directional focus refuses instead of walking the tiles alone.
+    func testDirectionalFocusIsRefusedWhileTheListIsUnread() throws {
+        try make()
+        ticks()
+        XCTAssertEqual(coordinator.state.dialogRegions?["7"]?.members.map(\.id), [WindowID(5)])
+        system.focused = WindowID(2)
+        system.frontPID = 102
+        system.censusListUnreadable = true
+        guard case .refused(_, let code) = coordinator.agentEdit(.focus(.right), windowID: WindowID(2), expectedSpaceID: 7) else { return XCTFail("should be refused") }
+        XCTAssertEqual(code, .targetsChanged)
+        drain()
+        XCTAssertEqual(system.focused, WindowID(2))
+    }
+
     /// A replaced process with the same ID and pid is not a focus target.
     func testAReusedProcessIsNotAFocusTarget() throws {
         try make()

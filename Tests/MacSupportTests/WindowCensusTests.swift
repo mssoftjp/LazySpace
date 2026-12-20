@@ -27,6 +27,17 @@ final class WindowCensusTests: XCTestCase {
         XCTAssertFalse(ask(now.addingTimeInterval(31)), "and asked again after 30 s")
     }
 
+    /// A list macOS did not return is not an empty Space: the census says so, while an empty list is an ordinary empty census.
+    func testAnUnreadListIsNotAnEmptyCensus() {
+        let unread = WindowCensus.census(nil, spaceID: 7, me: 1, frontmostPID: 2, isRegular: { _ in true })
+        XCTAssertFalse(unread.windowListAvailable)
+        XCTAssertEqual(unread.windows, [:])
+        let empty = WindowCensus.census([], spaceID: 7, me: 1, frontmostPID: 2, isRegular: { _ in true })
+        XCTAssertTrue(empty.windowListAvailable)
+        XCTAssertEqual(empty.windows, [:])
+        XCTAssertNotEqual(unread, empty, "two empty window sets are not the same observation when one was never read")
+    }
+
     /// A window fully faded while closing counts as gone even if still listed.
     func testFadedWindowsAreNotCounted() {
         XCTAssertTrue(WindowCensus.isVisible(alpha: 1))
@@ -61,7 +72,8 @@ final class WindowListReaderTests: XCTestCase {
                     if frontWindow == nil, pid == frontmostPID { frontWindow = WindowID(num.uint32Value) }
                 }
             }
-            return Census(windows: windows, frontmostPID: frontmostPID, spaceID: spaceID, bounds: bounds, frontWindow: frontWindow)
+            return Census(windows: windows, frontmostPID: frontmostPID, spaceID: spaceID, bounds: bounds, frontWindow: frontWindow,
+                          windowListAvailable: raw != nil)
         }
 
         static func owners(_ raw: [[String: Any]]?) -> Set<pid_t> {

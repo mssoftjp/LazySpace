@@ -65,6 +65,7 @@ public enum WindowCensus {
             bounds[WindowID(num.uint32Value)] = rect
             if frontWindow == nil, pid == frontmostPID { frontWindow = WindowID(num.uint32Value) }
         }
-        return Census(windows: windows, frontmostPID: frontmostPID, spaceID: spaceID, bounds: bounds, frontWindow: frontWindow)
+        return Census(windows: windows, frontmostPID: frontmostPID, spaceID: spaceID, bounds: bounds, frontWindow: frontWindow,
+                      windowListAvailable: entries != nil)
     }
 }
