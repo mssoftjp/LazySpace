@@ -96,6 +96,7 @@ final class OtherSpaceWindowSystem: WindowSystem {
     var inputActivityCount: UInt64 { base.inputActivityCount }
     var screenLocked: Bool { base.screenLocked }
     var mouseButtonDown: Bool { base.mouseButtonDown }
+    func screenHeight(containing workArea: CGRect) -> Double { base.screenHeight(containing: workArea) }
 
     func readFrame(_ id: WindowID) -> FrameRead {
         guard windows.contains(id) else { return .failed(Self.refusal) }

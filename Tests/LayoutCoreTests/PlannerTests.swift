@@ -6,9 +6,12 @@ final class PlannerTests: XCTestCase {
     let area = CGRect(x: 0, y: 25, width: 1920, height: 1055)
     func ids(_ n: Int) -> [WindowID] { (1...n).map { WindowID(UInt32($0)) } }
 
+    /// Twice the full screen height (an ultrawide 3440 × 1440 below a 25-point menu bar), never the tile's or the work area's height,
+    /// whatever the gaps, the dialog strip, and the app's own limits.
     func testWindowWidthLimitRespectsGapsDialogStripAndAppLimits() {
         var options = PlannerOptions(outerLeft: 20, outerTop: 10, outerRight: 40)
         options.limitWindowWidth = true
+        options.screenHeight = 1440
         options.reservedBottom = 150
         let id = WindowID(1)
         let wide = CGRect(x: -3440, y: 25, width: 3440, height: 1415)
@@ -18,15 +21,42 @@ final class PlannerTests: XCTestCase {
             else { return nil }
             return plan.rects[id]
         }
-        XCTAssertEqual(frame(minimum: 300), CGRect(x: -2985, y: 35, width: 2510, height: 1255))
-        XCTAssertEqual(frame(minimum: 2600)?.width, 2600)
-        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 1800, height: 600))?.width, 1200)
-        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 800, height: 600))?.width, 800)
+        XCTAssertEqual(frame(minimum: 300), CGRect(x: -3170, y: 35, width: 2880, height: 1255))
+        XCTAssertEqual(frame(minimum: 3000)?.width, 3000)
+        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 3000, height: 600))?.width, 2880)
+        XCTAssertEqual(frame(minimum: 300, maximum: CGSize(width: 1800, height: 600))?.width, 1800)
+        options.screenHeight = 0
+        XCTAssertEqual(frame(minimum: 300)?.width, 3380, "an unknown screen height limits nothing")
+    }
+
+    /// 3440 × 1440 with a 3440 × 1410 work area: every tile of any row is at most 2880 wide, centered in its allocation.
+    /// 2560 × 1440: two rows of one window each stay full width, although each is only about 700 high.
+    func testWindowWidthLimitIsOneWidthPerDisplay() throws {
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        options.screenHeight = 1440
+        let a = WindowID(1), b = WindowID(2)
+        let ultrawide = CGRect(x: 0, y: 30, width: 3440, height: 1410)
+        for layout in [Layout(root: .leaf(a)), Planner.rowLayout([a, b], rows: 2)] {
+            guard case .fits(let plan) = Planner.fit(layout, in: ultrawide, constraints: [:], options: options) else { return XCTFail() }
+            for id in layout.windowIDs {
+                let frame = try XCTUnwrap(plan.rects[id]), slot = try XCTUnwrap(plan.allocatedRects[id])
+                XCTAssertEqual(frame.width, 2880)
+                XCTAssertEqual(frame.minX, 280)
+                XCTAssertEqual(frame.height, slot.height)
+            }
+        }
+        let qhd = CGRect(x: 0, y: 25, width: 2560, height: 1415)
+        guard case .fits(let rows) = Planner.fit(Planner.rowLayout([a, b], rows: 2), in: qhd, constraints: [:], options: options) else { return XCTFail() }
+        XCTAssertEqual(rows.rects[a]?.width, 2560)
+        XCTAssertEqual(rows.rects[b]?.width, 2560)
+        XCTAssertTrue(rows.limitedAllocations.isEmpty)
     }
 
     func testWindowWidthLimitKeepsAccordionNeighborsVisible() throws {
         var options = PlannerOptions()
         options.limitWindowWidth = true
+        options.screenHeight = 1440
         let windows = ids(3)
         let layout = Layout(root: .accordion(.horizontal, children: windows.map(LayoutNode.leaf), ratios: [1, 1, 1]))
         let wide = CGRect(x: 0, y: 25, width: 5120, height: 1415)
@@ -34,7 +64,7 @@ final class PlannerTests: XCTestCase {
             guard case .fits(let plan) = Planner.fit(layout, in: wide, constraints: [:], options: options, focused: focus)
             else { return XCTFail() }
             let front = try XCTUnwrap(plan.rects[focus])
-            XCTAssertEqual(front.width, index == 1 ? 2830 : 2860)
+            XCTAssertEqual(front.width, index == 1 ? 2880 : 2910)
             XCTAssertEqual(front.midX, wide.midX, accuracy: options.accordionPadding)
             if index > 0 { XCTAssertEqual(front.minX - (try XCTUnwrap(plan.rects[windows[index - 1]])).minX, 30) }
             if index < 2 { XCTAssertEqual((try XCTUnwrap(plan.rects[windows[index + 1]])).maxX - front.maxX, 30) }

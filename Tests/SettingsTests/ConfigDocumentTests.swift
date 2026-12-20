@@ -18,6 +18,18 @@ final class ConfigDocumentTests: XCTestCase {
         XCTAssertThrowsError(try Config.load(toml: "limit-window-width = 2"))
     }
 
+    /// The maximum switches between "auto" and a number on its own line, keeping the comment; an absent line is added.
+    func testMaxColumnsEditsKeepTheComment() throws {
+        let source = "gap = 0\nmax-columns = \"auto\" # rows\n"
+        let four = try patch(source) { $0.maxColumns = 4 }
+        XCTAssertEqual(four, "gap = 0\nmax-columns = 4 # rows\n")
+        let auto = try patch(four) { $0.maxColumns = nil }
+        XCTAssertEqual(auto, source)
+        let added = try patch("gap = 0 # keep\n\n[keys]\nfocus-left = \"alt-h\"\n") { $0.maxColumns = 2 }
+        XCTAssertTrue(added.hasPrefix("gap = 0 # keep\n"), added)
+        XCTAssertEqual(try Config.load(toml: added).maxColumns, 2)
+    }
+
     func testSingleChangedValuePreservesEveryOtherByte() throws {
         let source = "# 見出し\ngap = 0 # 隙間\naccordion-padding = 30 # keep\n"
         let patched = try patch(source) { $0.gap = 8 }

@@ -1584,6 +1584,7 @@ final class Coordinator {
             op.regionFallback = fallback
         }
         if addingOnly { op.notAllowedReason = L(.coordinatorAddOneWaitingWindowAdds) }
+        op.shapeRule = Self.shapeRule(kind: kind)
         op.dialogPlacements = region?.placements ?? []
         op.appliesRegion = region != nil
         if followsAutomatic {
@@ -1784,6 +1785,17 @@ final class Coordinator {
         return .started(op.id)
     }
 
+    /// What `max-columns` does to the saved layout in an arrangement of this kind: the explicit arrangement rebuilds the grid; automatic
+    /// arrangements, adding a waiting window, and float wrap a layout LazySpace made again; edits keep what they made.
+    static func shapeRule(kind: String) -> ArrangeOperation.ShapeRule {
+        if kind == "arrange" { return .rebuild }
+        if kind.hasPrefix("auto-") || kind == "integrate-waiting" || kind == EditCommand.toggleFloat.kind { return .follow }
+        return .keep
+    }
+
+    /// Whether `max-columns` wraps this layout again after windows join or leave (`ShapeRule.follow`), so windows go by their place in the order.
+    private func wrapsAgainLocked(_ layout: Layout) -> Bool { config.plannerOptions.maxColumns != nil && layout.automaticShape }
+
     /// Used by tests to insert given windows beside the last managed window. The product's automatic decisions do not call it.
     func integrateProtected(_ ids: [WindowID]) {
         let focused = system.focusedWindowID()
@@ -1883,8 +1895,12 @@ final class Coordinator {
         let placement = config.newWindowPlacement
         // A window coming back (its app shown again, or restored from the Dock) returns to its place even when no managed window was in front.
         let returning = ids.contains { departures[$0].map { departureClock().timeIntervalSince($0.at) < Self.departureMemory } ?? false }
+        // With `max-columns`, a returning window goes back to its place with `end` too, in the grid and in a custom layout; only new windows go
+        // to the end. Without it, `end` stays as it was.
+        let returnsWithEnd = returning && config.plannerOptions.maxColumns != nil
         lock.unlock()
-        guard placement == .besideFocused, anchor != nil || floated != nil || returning else {
+        let beside = placement == .besideFocused
+        guard beside ? anchor != nil || floated != nil || returning : returnsWithEnd else {
             return arrange(source: "auto", kind: "auto-integrate", ignoreZoom: true, adding: Set(ids), authorization: authorization, unanswered: unanswered)
         }
         let transform: ArrangeOperation.Transform = { [weak self] current, rects, shape in
@@ -1894,10 +1910,16 @@ final class Coordinator {
             let spaceKey = self.system.currentSpaceID().map(String.init) ?? "-"
             let home = floated.flatMap { id in (self.state.floatHomes[spaceKey] ?? []).first { $0.id == id }?.layout }
             let remembered = self.departures
+            // Rows `max-columns` wraps again take windows by their order: nothing stacks into leftover height, and a returning window goes
+            // after the window before it.
+            let inOrder = self.wrapsAgainLocked(current)
+            let grid = self.config.plannerOptions.maxColumns != nil
             self.lock.unlock()
             let area = self.system.currentWorkArea()
             var layout = current
-            var beside = anchor
+            // With `end`, only returning windows come here (`max-columns`); nothing new goes beside the focused or a floated window.
+            var target = beside ? anchor : nil
+            let inPlaceOf = beside ? floated : nil
             // Returning windows first, together with the others that left the same home, so a stack comes back whole and a new window cannot get in the way.
             let now = self.departureClock()
             let back = ids.sorted().filter { id in remembered[id].map { now.timeIntervalSince($0.at) < Self.departureMemory } ?? false }
@@ -1908,18 +1930,19 @@ final class Coordinator {
                 let home = remembered[id]!.home
                 if let i = homes.firstIndex(where: { $0.home == home }) { homes[i].ids.append(id) } else { homes.append((home, [id])) }
             }
-            for group in homes { layout = layout.returning(group.ids, home: group.home) }
+            for group in homes { layout = layout.returning(group.ids, home: group.home, inOrder: inOrder, grid: grid) }
             for id in ids.sorted() where !layout.windowIDs.contains(id) {
                 // The host is chosen in the shape: no window of an accordion (folded or not) hosts. Windows added above are not in it yet.
-                if let host = shape.unusedStackHost(rects: rects, area: area, need: need), layout.windowIDs.contains(host.id) {
+                if !inOrder, let host = shape.unusedStackHost(rects: rects, area: area, need: need), layout.windowIDs.contains(host.id) {
                     layout = layout.inserting(id, stackingBelow: host.id, hostHeight: host.usedHeight, unusedHeight: host.unusedHeight)
-                } else if let floated, let home {
-                    layout = layout.inserting(id, inPlaceOf: floated, home: home)
-                } else if let target = beside {
-                    layout = layout.inserting(id, beside: target)
-                    beside = id
+                } else if let inPlaceOf, let home {
+                    layout = layout.inserting(id, inPlaceOf: inPlaceOf, home: home)
+                } else if let besideID = target {
+                    layout = layout.inserting(id, beside: besideID)
+                    target = id
                 } else {
-                    layout = layout.inserting(id)
+                    // The grid's true end, after the windows added before it, not the row with the fewest windows.
+                    layout = inOrder ? layout.appending(id) : layout.inserting(id)
                 }
             }
             return layout
@@ -2077,7 +2100,7 @@ final class Coordinator {
             let workArea = system.currentWorkArea()
             let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: system.currentSpaceID(), workArea: workArea)
             let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
-            if case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums) {
+            if case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey, workArea: workArea), maximums: maximums) {
                 rects = plan.allocatedRects
                 shape = plan.shape
             }
@@ -2246,7 +2269,7 @@ final class Coordinator {
             let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: space, workArea: workArea)
             let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
             let tileFocus = layout.windowIDs.contains(focused) ? focused : nil
-            guard case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums, focused: tileFocus) else {
+            guard case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey, workArea: workArea), maximums: maximums, focused: tileFocus) else {
                 return .refused(L(.coordinatorTheLayoutCouldNotBe), code: .layoutUnavailable)
             }
             let rects = plan.allocatedRects.merging(members) { tile, _ in tile }
@@ -2323,8 +2346,9 @@ final class Coordinator {
             if wasFloating { list.removeAll { $0 == focused } } else { list.append(focused) }
             // Floating remembers the tree before removal. Returning goes into that tree if the remaining order is unchanged, otherwise beside in the current tree.
             let remembered = homes.first { $0.id == focused }?.layout ?? layout
+            lock.lock(); let inOrder = wrapsAgainLocked(layout); let grid = config.plannerOptions.maxColumns != nil; lock.unlock()
             let override = wasFloating
-                ? layout.returning(focused, home: remembered).removing(Set(list), keepHeights: Set(list))
+                ? layout.returning(focused, home: remembered, inOrder: inOrder, grid: grid).removing(Set(list), keepHeights: Set(list))
                 : layout.removing([focused], keepHeights: [focused])
             let editState = EditState(
                 floating: list,
@@ -3493,7 +3517,9 @@ final class Coordinator {
             let targets = snap.windows.filter { $0.kind == .standard && ($0.membership == .current || $0.membership == .unknown) }
             let layout = prior.removing(ids.subtracting(targets.map(\.id)))
             // Frames a window held at its minimum accounts for keep the intent; frames changed while paused are taken into the ratios.
-            let limits = (constraints: knowledge.constraints(for: layout.windowIDs, spaceID: sid, workArea: snap.workArea), options: plannerOptions(forSpaceKey: key))
+            // Frames are judged with the width setting that placed them, measured on this display.
+            let limits = (constraints: knowledge.constraints(for: layout.windowIDs, spaceID: sid, workArea: snap.workArea),
+                          options: plannerOptions(forSpaceKey: key, workArea: snap.workArea))
             let frames = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.frame) })
             // Where the windows were placed: the record, or after a relaunch, where the saved layout puts them before any closure.
             var placed = placement?.frames
@@ -5276,6 +5302,15 @@ final class Coordinator {
         return plannerOptionsLocked(forSpaceKey: key)
     }
 
+    /// The same, measured on the display holding `workArea`: `limit-window-width` takes that display's whole height, as an arrangement there does,
+    /// so a check of where windows should be agrees with where an arrangement put them. `limited` asks for the height whatever the setting.
+    func plannerOptions(forSpaceKey key: String, workArea: CGRect, limited: Bool? = nil) -> PlannerOptions {
+        var options = plannerOptions(forSpaceKey: key)
+        if let limited { options.limitWindowWidth = limited }
+        if options.limitWindowWidth { options.screenHeight = system.screenHeight(containing: workArea) }
+        return options
+    }
+
     /// Commits the region (nil or empty removes it). Call under lock.
     private func setRegionLocked(_ key: String, _ region: DialogRegion?) {
         // If no edge is remembered, remember the edge of the region saved now (including one loaded after a restart).
@@ -5952,7 +5987,7 @@ final class Coordinator {
               let frame = current.bounds[id],
               !unchangedSinceNoopReconcile(current, spaceKey: spaceKey, ids: [id]) else { return false }
         let workArea = system.currentWorkArea()
-        let options = plannerOptions(forSpaceKey: spaceKey)
+        let options = plannerOptions(forSpaceKey: spaceKey, workArea: workArea)
         let tiles = options.tilingArea(workArea).integralInset
         var recorded = soloFillAttempts[spaceKey]
         if let known = recorded, known.id != id || known.tiles != tiles {
@@ -6058,7 +6093,7 @@ final class Coordinator {
         let workArea = system.currentWorkArea()
         let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: system.currentSpaceID(), workArea: workArea)
         let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
-        guard case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums) else { return layout }
+        guard case .fits(let plan) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey, workArea: workArea), maximums: maximums) else { return layout }
         return plan.shape
     }
 
@@ -6070,7 +6105,7 @@ final class Coordinator {
         let workArea = system.currentWorkArea()
         let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: current.spaceID, workArea: workArea)
         let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
-        guard case .fits(let desired) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey), maximums: maximums, focused: front),
+        guard case .fits(let desired) = Planner.fit(layout, in: workArea, constraints: constraints, options: plannerOptions(forSpaceKey: spaceKey, workArea: workArea), maximums: maximums, focused: front),
               desired.shape.containsAccordion(around: front) else { return false }
         lock.lock()
         let plan = lastPlans[spaceKey] ?? [:]
@@ -6255,8 +6290,7 @@ final class Coordinator {
             let workArea = system.currentWorkArea()
             let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: system.currentSpaceID(), workArea: workArea)
             let maximums = knowledge.maximums(for: layout.windowIDs, workArea: workArea)
-            var options = plannerOptions(forSpaceKey: spaceKey)
-            if let placement { options.limitWindowWidth = placement.limitWindowWidth }
+            let options = plannerOptions(forSpaceKey: spaceKey, workArea: workArea, limited: placement?.limitWindowWidth)
             func tiles(_ l: Layout) -> Plan? {
                 guard case .fits(let plan) = Planner.fit(l, in: workArea, constraints: constraints, options: options, maximums: maximums) else { return nil }
                 return plan

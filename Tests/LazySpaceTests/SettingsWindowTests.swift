@@ -148,12 +148,43 @@ final class SettingsWindowTests: XCTestCase {
     func testWindowWidthLimitSetting() throws {
         try load(Config())
         try select(.layout)
-        let limit = try button("Limit window width to twice its height")
+        let limit = try button("Limit window width to twice the screen height")
         XCTAssertEqual(limit.state, .off)
         limit.performClick(nil)
         XCTAssertTrue(coordinator.config.render().contains("limit-window-width = true"))
         limit.performClick(nil)
         XCTAssertEqual(coordinator.config, Config())
+    }
+
+    /// Automatic first, then 1 through 10; a choice saves only `max-columns`, and Automatic writes "auto" back.
+    func testMaximumWindowsPerRowPopupSavesTheSetting() throws {
+        var three = Config()
+        three.maxColumns = 3
+        try load(three)
+        try select(.layout)
+        let popup = try XCTUnwrap(views().compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.first == "Automatic" })
+        XCTAssertEqual(popup.itemTitles, ["Automatic"] + (1...10).map(String.init))
+        XCTAssertEqual(popup.titleOfSelectedItem, "3", "the loaded value is selected")
+        XCTAssertEqual(popup.accessibilityLabel(), "Maximum windows per row", "VoiceOver names the setting, not just the number")
+        popup.selectItem(withTitle: "10")
+        _ = controller.perform(try XCTUnwrap(popup.action), with: popup)
+        XCTAssertEqual(coordinator.config.maxColumns, 10)
+        XCTAssertTrue(try String(contentsOf: coordinator.configURL, encoding: .utf8).contains("max-columns = 10"))
+        popup.selectItem(at: 0)
+        _ = controller.perform(try XCTUnwrap(popup.action), with: popup)
+        XCTAssertNil(coordinator.config.maxColumns)
+        XCTAssertEqual(coordinator.config, Config())
+        XCTAssertTrue(try String(contentsOf: coordinator.configURL, encoding: .utf8).contains("max-columns = \"auto\""))
+        // A language change rebuilds the pane and keeps the choice.
+        popup.selectItem(withTitle: "2")
+        _ = controller.perform(try XCTUnwrap(popup.action), with: popup)
+        Copy.language = .japanese
+        controller.refresh()
+        try select(.layout)
+        let rebuilt = try XCTUnwrap(views().compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.first == "自動" })
+        XCTAssertEqual(rebuilt.titleOfSelectedItem, "2")
+        XCTAssertEqual(rebuilt.accessibilityLabel(), "横に並べるウインドウの最大数")
+        Copy.language = .english
     }
 
     func testSavingVisiblePreferencePreservesAdvancedValuesAndNilLogin() throws {

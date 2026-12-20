@@ -36,6 +36,13 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
     /// Displays as (frame, work area); nil means one display covering `area`.
     var displays: [(frame: CGRect, workArea: CGRect)]?
     func displayFrames() -> [(frame: CGRect, workArea: CGRect)] { displays ?? [(area, area)] }
+    /// The whole height of the display whose frame holds the work area (`limit-window-width`), or `fixedScreenHeight` when set.
+    var fixedScreenHeight: Double?
+    func screenHeight(containing workArea: CGRect) -> Double {
+        if let fixedScreenHeight { return fixedScreenHeight }
+        let center = CGPoint(x: workArea.midX, y: workArea.midY)
+        return Double(displayFrames().first { $0.frame.contains(center) }?.frame.height ?? 0)
+    }
     func windowTitle(_ id: WindowID) -> String? { titles[id] }
     var titles: [WindowID: String] = [:]
     /// Writes time out without applying; used for the automatic integration retry limit.

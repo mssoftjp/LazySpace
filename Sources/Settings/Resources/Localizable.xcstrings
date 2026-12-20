@@ -836,6 +836,65 @@
         }
       }
     },
+    "config.maxColumnsMustBe" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns muss \"auto\" oder eine ganze Zahl von 1 bis 10 sein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns must be \"auto\" or a whole number from 1 to 10."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns debe ser \"auto\" o un número entero de 1 a 10."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns doit valoir \"auto\" ou un nombre entier de 1 à 10."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columnsは\"auto\"か1〜10の整数で指定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns는 \"auto\" 또는 1에서 10 사이의 정수여야 합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns precisa ser \"auto\" ou um número inteiro de 1 a 10."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns须为\"auto\"或1到10之间的整数。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "max-columns必須是\"auto\"或1到10的整數。"
+          }
+        }
+      }
+    },
     "config.modeHasNoShortcutsAdd" : {
       "comment" : "Arguments: 1 = `name`; 2 = `name`.",
       "extractionState" : "manual",

@@ -70,4 +70,14 @@ final class WorkAreaLookupTests: XCTestCase {
         let rect = CGRect(x: 1, y: 2, width: 3, height: 4)
         XCTAssertEqual(Screens.topLeft(rect, primaryFrame: nil), rect, "no screen leaves the rect as it is")
     }
+
+    /// `limit-window-width` uses the whole height of the screen holding the work area, also for a display beside or above the main one.
+    func testScreenHeightIsTheWholeScreenHoldingTheWorkArea() {
+        let frames = [CGRect(x: 0, y: 0, width: 1512, height: 982), CGRect(x: 1512, y: -458, width: 3440, height: 1440),
+                      CGRect(x: -2560, y: 0, width: 2560, height: 1440)]
+        XCTAssertEqual(Screens.height(containing: CGRect(x: 0, y: 33, width: 1512, height: 879), frames: frames), 982, "the Dock below is not taken off")
+        XCTAssertEqual(Screens.height(containing: CGRect(x: 1512, y: -433, width: 3440, height: 1410), frames: frames), 1440)
+        XCTAssertEqual(Screens.height(containing: CGRect(x: -2560, y: 25, width: 2560, height: 1415), frames: frames), 1440)
+        XCTAssertEqual(Screens.height(containing: CGRect(x: 9000, y: 0, width: 100, height: 100), frames: frames), 0)
+    }
 }

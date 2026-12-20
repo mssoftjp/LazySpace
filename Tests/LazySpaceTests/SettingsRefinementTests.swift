@@ -280,9 +280,9 @@ final class SettingsRefinementTests: XCTestCase {
     /// The width limit always shows why it exists, as a secondary caption aligned with the checkbox title.
     func testWidthLimitShowsItsPurposeUnderTheCheckbox() throws {
         for (language, code, title, purpose) in [
-            (Language.english, "en", "Limit window width to twice its height",
+            (Language.english, "en", "Limit window width to twice the screen height",
              "Keeps windows from getting too wide on screens such as ultrawide displays."),
-            (.japanese, "ja", "ウインドウの幅を高さの2倍までにする",
+            (.japanese, "ja", "ウインドウの幅を画面の高さの2倍までにする",
              "ウルトラワイドモニターなどで、ウインドウが横に広がりすぎるのを防ぎます。"),
         ] {
             var config = Config()
@@ -313,6 +313,44 @@ final class SettingsRefinementTests: XCTestCase {
             XCTAssertLessThanOrEqual(captionFrame.maxX, column.bounds.maxX + 0.5, code)
             let fitting = caption.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: captionFrame.width, height: 1000)).height ?? 0
             XCTAssertGreaterThanOrEqual(captionFrame.height + 0.5, fitting, "\(code): the caption wraps without clipping")
+        }
+        Copy.language = .english
+    }
+
+    /// The maximum of windows per row is a labeled popup with its explanation under it, inside the control column.
+    func testMaximumWindowsPerRowShowsItsExplanationUnderThePopup() throws {
+        for (language, code, label, automatic, explanation) in [
+            (Language.english, "en", "Maximum windows per row:", "Automatic",
+             "Windows beyond this number go to the next row."),
+            (.japanese, "ja", "横に並べるウインドウの最大数：", "自動",
+             "指定した数を超えると、次の行に並べます。"),
+        ] {
+            var config = Config()
+            config.language = code
+            try load(config)
+            Copy.language = language
+            controller.refresh()
+            controller.visibleHeightForLayout = 800
+            try select(.layout)
+            controller.window?.contentView?.layoutSubtreeIfNeeded()
+            let form = try XCTUnwrap(views().compactMap { $0 as? SettingsForm }.first)
+            XCTAssertTrue(views().contains { ($0 as? NSTextField)?.stringValue == label }, code)
+            let popup = try XCTUnwrap(views().compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.first == automatic }, code)
+            XCTAssertEqual(popup.titleOfSelectedItem, automatic, code)
+            let caption = try XCTUnwrap(views().compactMap { $0 as? NSTextField }.first { $0.stringValue == explanation }, code)
+            XCTAssertFalse(caption.isHiddenOrHasHiddenAncestor, code)
+            XCTAssertFalse(caption.isSelectable, code)
+            XCTAssertEqual(caption.textColor, .secondaryLabelColor, code)
+            XCTAssertEqual(caption.font?.pointSize, 11, code)
+            let column = try XCTUnwrap(popup.superview, code)
+            XCTAssertEqual(column.frame.width, form.controlColumnWidth, accuracy: 0.5, code)
+            let captionFrame = caption.convert(caption.alignmentRect(forFrame: caption.bounds), to: column)
+            let popupFrame = popup.convert(popup.alignmentRect(forFrame: popup.bounds), to: column)
+            let below = column.isFlipped ? captionFrame.minY >= popupFrame.maxY - 0.5 : captionFrame.maxY <= popupFrame.minY + 0.5
+            XCTAssertTrue(below, "\(code): the explanation is below the popup")
+            XCTAssertLessThanOrEqual(captionFrame.maxX, column.bounds.maxX + 0.5, code)
+            let fitting = caption.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: captionFrame.width, height: 1000)).height ?? 0
+            XCTAssertGreaterThanOrEqual(captionFrame.height + 0.5, fitting, "\(code): the explanation wraps without clipping")
         }
         Copy.language = .english
     }

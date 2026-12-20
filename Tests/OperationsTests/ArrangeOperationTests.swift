@@ -421,6 +421,7 @@ final class ArrangeOperationTests: XCTestCase {
         let area = CGRect(x: 0, y: 25, width: 3440, height: 1055)
         let a = WindowID(1), b = WindowID(2), c = WindowID(3)
         let s = FakeSystem(windows: [window(1, app: "a"), window(2, app: "b"), window(3, app: "c")], area: area)
+        s.displayHeight = 1080
         var options = PlannerOptions()
         options.limitWindowWidth = true
         s.fixed[a] = CGSize(width: 700, height: 440)
@@ -434,7 +435,7 @@ final class ArrangeOperationTests: XCTestCase {
         }
         let prior = try arrange(Planner.rowLayout([a, b], rows: 1))
         let before = s.frames
-        XCTAssertEqual(before[b]?.width, 2110)
+        XCTAssertEqual(before[b]?.width, 2160)
         s.gone = []
         let added = try arrange(prior)
         XCTAssertEqual(added.leftoverHeights[a], 440)
@@ -1236,6 +1237,7 @@ final class ArrangeOperationTests: XCTestCase {
         let a = WindowID(1), b = WindowID(2)
         let area = CGRect(x: 0, y: 25, width: 3440, height: 1415)
         let s = FakeSystem(windows: [window(1, app: "a", x: 0), window(2, app: "b", x: 900)], area: area)
+        s.displayHeight = 1440
         var prior: Layout?
         var options = PlannerOptions()
         options.limitWindowWidth = true
@@ -1248,23 +1250,26 @@ final class ArrangeOperationTests: XCTestCase {
         }
         s.gone = [b]
         arrange()
-        XCTAssertEqual(s.frames[a], CGRect(x: 305, y: 25, width: 2830, height: 1415))
+        XCTAssertEqual(s.frames[a], CGRect(x: 280, y: 25, width: 2880, height: 1415))
         s.gone = []
         arrange()
         XCTAssertEqual(s.frames[a]?.width, 1720)
         XCTAssertEqual(s.frames[b]?.width, 1720)
         s.gone = [b]
         arrange()
-        XCTAssertEqual(s.frames[a], CGRect(x: 305, y: 25, width: 2830, height: 1415))
+        XCTAssertEqual(s.frames[a], CGRect(x: 280, y: 25, width: 2880, height: 1415))
+        XCTAssertEqual(s.screenHeightReads, 3, "one read of the screen list per arrangement")
         options.limitWindowWidth = false
         arrange()
         XCTAssertEqual(s.frames[a], area)
+        XCTAssertEqual(s.screenHeightReads, 3, "no read without the setting")
     }
 
     func testWindowWidthLimitPreservesSharesAcrossRepeatedArrangementsAndZoom() {
         let a = WindowID(1), b = WindowID(2)
         let area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
         let s = FakeSystem(windows: [window(1, app: "a", x: 0), window(2, app: "b", x: 900)], area: area)
+        s.displayHeight = 1440
         let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
         var options = PlannerOptions()
         options.limitWindowWidth = true
@@ -1277,7 +1282,7 @@ final class ArrangeOperationTests: XCTestCase {
         }
         arrange()
         let frames = s.frames
-        XCTAssertEqual(frames[a]?.width, 2830)
+        XCTAssertEqual(frames[a]?.width, 2880)
         XCTAssertEqual(frames[b]?.width, 1536)
         s.writes = []
         arrange()

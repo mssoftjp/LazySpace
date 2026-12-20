@@ -252,6 +252,9 @@ public protocol WindowSystem: AnyObject {
     func setWindowState(_ id: WindowID, _ attribute: WindowStateAttribute, value: Bool, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult
     /// Reads the attribute after writing; nil when unreadable (not counted as success).
     func readWindowState(_ id: WindowID, _ attribute: WindowStateAttribute) -> Bool?
+    /// Full logical height in points of the display holding this work area (`limit-window-width`): its whole screen frame, menu bar and Dock
+    /// included. 0 when no display holds it (none by default).
+    func screenHeight(containing workArea: CGRect) -> Double
 }
 
 /// OS-side window state (`toggleWindowState`).
@@ -301,4 +304,5 @@ public extension WindowSystem {
     func toggleWindowState(_ id: WindowID, _ attribute: WindowStateAttribute, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult { .rejected(L(.windowSystemNotSupported)) }
     func setWindowState(_ id: WindowID, _ attribute: WindowStateAttribute, value: Bool, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult { .rejected(L(.windowSystemNotSupported)) }
     func readWindowState(_ id: WindowID, _ attribute: WindowStateAttribute) -> Bool? { nil }
+    func screenHeight(containing workArea: CGRect) -> Double { 0 }
 }

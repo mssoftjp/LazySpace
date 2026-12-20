@@ -34800,61 +34800,61 @@
         }
       }
     },
-    "settingsWindow.limitWindowWidth" : {
+    "settingsWindow.limitWindowWidthToScreenHeight" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fensterbreite auf die doppelte Höhe begrenzen"
+            "value" : "Fensterbreite auf die doppelte Bildschirmhöhe begrenzen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limit window width to twice its height"
+            "value" : "Limit window width to twice the screen height"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limitar el ancho de cada ventana al doble de su altura"
+            "value" : "Limitar el ancho al doble de la altura de la pantalla"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limiter la largeur de chaque fenêtre au double de sa hauteur"
+            "value" : "Limiter la largeur au double de la hauteur de l’écran"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ウインドウの幅を高さの2倍までにする"
+            "value" : "ウインドウの幅を画面の高さの2倍までにする"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "윈도우 너비를 높이의 두 배로 제한"
+            "value" : "윈도우 너비를 화면 높이의 두 배로 제한"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limitar a largura de cada janela ao dobro da altura"
+            "value" : "Limitar a largura de cada janela ao dobro da altura da tela"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将窗口宽度限制为高度的两倍"
+            "value" : "将窗口宽度限制为屏幕高度的两倍"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將視窗寬度限制為高度的兩倍"
+            "value" : "將視窗寬度限制為螢幕高度的兩倍"
           }
         }
       }
@@ -34914,6 +34914,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入套件識別碼⋯"
+          }
+        }
+      }
+    },
+    "settingsWindow.maximumWindowsPerRow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max. Fenster pro Zeile"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum windows per row"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máximo de ventanas por fila"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenêtres max. par rangée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横に並べるウインドウの最大数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 행의 최대 윈도우 수"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máximo de janelas por linha"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每行最多窗口数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每列最多視窗數"
+          }
+        }
+      }
+    },
+    "settingsWindow.maximumWindowsPerRowAutomatic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
           }
         }
       }
@@ -38347,6 +38465,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "視窗間距（點）"
+          }
+        }
+      }
+    },
+    "settingsWindow.windowsBeyondThisNumberGo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Fenster kommen in die nächste Zeile."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows beyond this number go to the next row."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las ventanas que superen este número pasan a la fila siguiente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fenêtres au-delà de ce nombre passent à la rangée suivante."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定した数を超えると、次の行に並べます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 수를 넘는 윈도우는 다음 행에 놓입니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As janelas além desse número vão para a linha seguinte."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超过此数量的窗口会排到下一行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超過此數量的視窗會排到下一列。"
           }
         }
       }

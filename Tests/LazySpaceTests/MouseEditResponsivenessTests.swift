@@ -75,6 +75,8 @@ final class MouseEditResponsivenessTests: XCTestCase {
     func testWindowWidthLimitKeepsTheDragRelativeToTheSplit() throws {
         try "limit-window-width = true\n[gaps]\nouter-top = 200\nouter-bottom = 200".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
         _ = coordinator.reloadConfig(source: "file")
+        // A display whose whole height is 680 points limits the tiles to 1360, narrower than the drag makes them.
+        system.fixedScreenHeight = 680
         _ = coordinator.arrange(source: "test")
         drain()
         tick(); tick()

@@ -91,6 +91,8 @@ public final class MacWindowSystem: WindowSystem {
 
     public func currentWorkArea() -> CGRect { workArea(forSpace: currentSpaceID()) }
 
+    public func screenHeight(containing workArea: CGRect) -> Double { Screens.height(containing: workArea) }
+
     private struct AppObservation {
         var windows: [ObservedWindow] = []
         var cache: [WindowID: Cached] = [:]

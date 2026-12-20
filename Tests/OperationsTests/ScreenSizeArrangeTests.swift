@@ -82,6 +82,11 @@ final class ScreenSizeArrangeTests: XCTestCase {
         return apps.allSatisfy { $0.minimum.width <= area.width - (apps.count == 1 ? 0 : 2 * strip) && $0.minimum.height <= area.height }
     }
 
+    /// The whole screen's height: the menu bar and the work area, and the Dock below where it is.
+    static func screenHeight(_ screen: (name: String, area: CGRect)) -> Double {
+        screen.name.hasSuffix("Dock below") ? 982 : screen.area.maxY
+    }
+
     static func floated(_ result: OperationResult) -> Set<WindowID> {
         Set(result.excluded.filter { $0.code == .overflowFloat }.map(\.window.id))
     }
@@ -108,6 +113,7 @@ final class ScreenSizeArrangeTests: XCTestCase {
                 let label = "\(screen.name): \(apps.map(\.name).joined(separator: " + "))"
                 let area = screen.area
                 let s = Self.system(apps, in: area)
+                s.displayHeight = Self.screenHeight(screen)
                 let knowledge = ConstraintKnowledge()
                 let op = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options, sleep: { _ in })
                 let r = op.run()
@@ -141,6 +147,61 @@ final class ScreenSizeArrangeTests: XCTestCase {
                 if !s.writes.isEmpty {
                     let written = s.writes.map { "window \($0.0.raw) to \($0.1)" }.joined(separator: ", ")
                     failures.append("\(label): the second arrangement wrote \(written) (first arrangement left \(apps.indices.map { s.frames[WindowID(UInt32($0 + 1))].map { "\($0)" } ?? "-" }); floated \(floated.sorted()); second excluded \(second.excluded.map { "\($0.window.id.raw) \($0.code.map { "\($0)" } ?? $0.reason)" }))")
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) failures:\n" + failures.prefix(40).joined(separator: "\n"))
+    }
+
+    /// `max-columns` on every screen, with minimums the apps show only when written: no row holds more than N windows, the grid folds only when
+    /// no count of columns up to N holds the minimums side by side, every frame stays in the area, and a second arrangement writes nothing.
+    func testGridOnEveryScreen() {
+        var failures: [String] = []
+        for columns in [1, 2, 3, 4] {
+            var options = PlannerOptions()
+            options.maxColumns = columns
+            for screen in Self.screens {
+                for apps in Self.sets {
+                    let label = "N \(columns) on \(screen.name): \(apps.map(\.name).joined(separator: " + "))"
+                    let area = screen.area
+                    let s = Self.system(apps, in: area)
+                    let knowledge = ConstraintKnowledge()
+                    var op = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options, sleep: { _ in })
+                    var r = op.run()
+                    // Minimums come to light only once written; when they take more passes than one arrangement allows, the next one finishes.
+                    if r.outcome != .complete {
+                        op = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0), options: options,
+                                              priorLayout: op.resultingLayout, sleep: { _ in })
+                        r = op.run()
+                    }
+                    guard r.outcome == .complete, let layout = op.resultingLayout else { failures.append("\(label): \(r.outcome) — \(r.message)"); continue }
+                    // Every window larger than the area floated.
+                    if layout.root == nil, Self.floated(r).count == apps.count { continue }
+                    guard let rows = layout.gridRows?.rows else { failures.append("\(label): not rows: \(layout)"); continue }
+                    if rows.contains(where: { $0.count > columns }) { failures.append("\(label): a row holds more than \(columns): \(rows)") }
+                    if !layout.automaticShape { failures.append("\(label): not marked as LazySpace's own") }
+                    let constraints = knowledge.constraints(for: layout.windowIDs, spaceID: 7, workArea: area)
+                    let maximums = knowledge.maximums(for: layout.windowIDs, workArea: area)
+                    var unfolded = options
+                    unfolded.folds = false
+                    let fitsSideBySide: Bool
+                    if case .fits = Planner.fit(layout, in: area, constraints: constraints, options: unfolded, maximums: maximums) { fitsSideBySide = true } else { fitsSideBySide = false }
+                    let fewest = Planner.gridColumns(for: layout.windowIDs, in: area, constraints: constraints, options: options, maximums: maximums, current: rows.map(\.count).max())
+                    if !fitsSideBySide, case .fits = Planner.fit(Planner.gridLayout(layout.windowIDs, columns: fewest), in: area, constraints: constraints, options: unfolded, maximums: maximums) {
+                        failures.append("\(label): folds \(rows.map(\.count)) although \(fewest) columns hold the minimums side by side")
+                    }
+                    for (id, frame) in s.frames where layout.windowIDs.contains(id) && !area.insetBy(dx: -1, dy: -1).contains(frame) {
+                        failures.append("\(label): window \(id.raw) \(frame) leaves the area")
+                    }
+                    s.writes.removeAll()
+                    // Windows that floated stay floating, as the Coordinator keeps them.
+                    let floating = Dictionary(uniqueKeysWithValues: Self.floated(r).map { ($0, "floating") })
+                    let again = ArrangeOperation(system: s, control: OperationControl(), knowledge: knowledge, limits: OperationLimits(settleDelay: 0),
+                                                 options: options, priorLayout: layout, heldOut: floating, sleep: { _ in })
+                    let second = again.run()
+                    if second.outcome != .complete { failures.append("\(label): the second arrangement is \(second.outcome) — \(second.message)") }
+                    if !s.writes.isEmpty { failures.append("\(label): the second arrangement wrote \(s.writes.map { "window \($0.0.raw) to \($0.1)" })") }
+                    if again.resultingLayout != layout { failures.append("\(label): the second arrangement changed the layout") }
                 }
             }
         }
@@ -338,7 +399,7 @@ final class ScreenSizeArrangeTests: XCTestCase {
             .appendingPathComponent("LayoutCoreTests/ScreenSizeMatrixTests.swift"), encoding: .utf8)
         for screen in Self.screens {
             let rect = "CGRect(x: \(Int(screen.area.minX)), y: \(Int(screen.area.minY)), width: \(Int(screen.area.width)), height: \(Int(screen.area.height)))"
-            XCTAssertTrue(source.contains("Screen(name: \"\(screen.name)\", area: \(rect))"), screen.name)
+            XCTAssertTrue(source.contains("Screen(name: \"\(screen.name)\", area: \(rect)"), screen.name)
         }
         XCTAssertEqual(source.components(separatedBy: "Screen(name: \"").count - 1, Self.screens.count)
     }

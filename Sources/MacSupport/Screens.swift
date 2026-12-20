@@ -60,6 +60,19 @@ public enum Screens {
         return topLeft(s.visibleFrame)
     }
 
+    /// Full height of the screen whose frame holds the work area's center (a work area always lies inside its screen), from one read of the
+    /// screen list and without SkyLight, so it serves the current Space and a Space on another display alike. 0 when no screen holds it.
+    public static func height(containing area: CGRect) -> Double {
+        let screens = NSScreen.screens
+        let primary = screens.first?.frame
+        return height(containing: area, frames: screens.map { topLeft($0.frame, primaryFrame: primary) })
+    }
+
+    static func height(containing area: CGRect, frames: [CGRect]) -> Double {
+        let center = CGPoint(x: area.midX, y: area.midY)
+        return Double(frames.first { $0.contains(center) }?.height ?? 0)
+    }
+
     public static func uuid(of screen: NSScreen) -> String? {
         guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
               let u = CGDisplayCreateUUIDFromDisplayID(num.uint32Value)?.takeRetainedValue() else { return nil }

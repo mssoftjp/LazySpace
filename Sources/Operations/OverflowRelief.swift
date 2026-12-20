@@ -4,6 +4,8 @@ import LayoutCore
 
 /// When the minimum sizes add up to more than the work area, removes windows from the tree until they fit:
 /// newly added windows first, then from the end of the order. Then puts back each removed window that fits once the others are out.
+/// `reshape` (the grid of `max-columns`) builds the rows again from the windows that remain before each check, so a window out leaves no hole
+/// and the rest are judged in the rows they would take.
 enum OverflowRelief {
     static func relieve(
         _ layout: Layout,
@@ -12,16 +14,17 @@ enum OverflowRelief {
         options: PlannerOptions,
         maximums: [WindowID: CGSize],
         preferring dropFirst: [WindowID],
-        focused: WindowID? = nil
+        focused: WindowID? = nil,
+        reshape: (Layout) -> Layout = { $0 }
     ) -> (layout: Layout, floated: [WindowID]) {
         let original = layout
-        var layout = layout
+        var layout = reshape(layout)
         var floated: [WindowID] = []
         let limit = layout.windowIDs.count + 1
         for _ in 0..<max(limit, 1) {
             switch Planner.fit(layout, in: area, constraints: constraints, options: options, maximums: maximums, focused: focused) {
             case .fits:
-                return putBack(floated, into: original, in: area, constraints: constraints, options: options, maximums: maximums, focused: focused)
+                return putBack(floated, into: original, in: area, constraints: constraints, options: options, maximums: maximums, focused: focused, reshape: reshape)
             case .unfit(let unfit):
                 let offending = Set(unfit.offending)
                 let present = layout.windowIDs
@@ -29,9 +32,9 @@ enum OverflowRelief {
                     ?? present.reversed().first { offending.contains($0) }
                 guard let victim else { return (layout, floated) }
                 floated.append(victim)
-                layout = layout.removing([victim])
+                layout = reshape(layout.removing([victim]))
                 if layout.root == nil {
-                    return putBack(floated, into: original, in: area, constraints: constraints, options: options, maximums: maximums, focused: focused)
+                    return putBack(floated, into: original, in: area, constraints: constraints, options: options, maximums: maximums, focused: focused, reshape: reshape)
                 }
             }
         }
@@ -48,15 +51,16 @@ enum OverflowRelief {
         constraints: [WindowID: SizeKnowledge],
         options: PlannerOptions,
         maximums: [WindowID: CGSize],
-        focused: WindowID?
+        focused: WindowID?,
+        reshape: (Layout) -> Layout
     ) -> (layout: Layout, floated: [WindowID]) {
         var out = Set(floated)
         for id in floated.reversed() {
             out.remove(id)
-            if case .fits = Planner.fit(original.removing(out), in: area, constraints: constraints, options: options, maximums: maximums, focused: focused) { continue }
+            if case .fits = Planner.fit(reshape(original.removing(out)), in: area, constraints: constraints, options: options, maximums: maximums, focused: focused) { continue }
             out.insert(id)
         }
         let kept = floated.filter { out.contains($0) }
-        return (original.removing(Set(kept)), kept)
+        return (reshape(original.removing(Set(kept))), kept)
     }
 }

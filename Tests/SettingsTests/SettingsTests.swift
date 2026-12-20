@@ -821,3 +821,47 @@ final class FollowMovedWindowSettingTests: XCTestCase {
         }
     }
 }
+
+final class MaxColumnsTests: XCTestCase {
+    /// Absent and "auto" both mean automatic rows; 1 through 10 set the most windows in a row.
+    func testAutoAndWholeNumbersLoad() throws {
+        XCTAssertNil(Config().maxColumns)
+        XCTAssertNil(try Config.load(toml: "").maxColumns)
+        XCTAssertNil(try Config.load(toml: "max-columns = \"auto\"\n").maxColumns)
+        XCTAssertEqual(try Config.load(toml: "max-columns = 1\n").maxColumns, 1)
+        XCTAssertEqual(try Config.load(toml: "max-columns = 4\n").maxColumns, 4)
+        XCTAssertEqual(try Config.load(toml: "max-columns = 10\n").maxColumns, 10)
+    }
+
+    func testOtherValuesAreRefused() {
+        for value in ["0", "11", "-1", "4.0", "4.5", "\"4\"", "\"Auto\"", "true", "[4]"] {
+            XCTAssertThrowsError(try Config.load(toml: "max-columns = \(value)\n"), value) { error in
+                XCTAssertEqual((error as? Config.LoadError)?.problems, ["max-columns must be \"auto\" or a whole number from 1 to 10."], value)
+            }
+        }
+    }
+
+    func testRenderRoundTripsAndTheTemplateSaysAuto() throws {
+        XCTAssertTrue(Config().render().contains("max-columns = \"auto\"\n"))
+        XCTAssertEqual(try Config.load(toml: Config().render()), Config())
+        var four = Config()
+        four.maxColumns = 4
+        XCTAssertTrue(four.render().contains("max-columns = 4\n"))
+        XCTAssertEqual(try Config.load(toml: four.render()), four)
+        XCTAssertTrue(Config.template.contains("max-columns = \"auto\""))
+        XCTAssertEqual(try Config.load(toml: Config.template), Config())
+    }
+
+    /// The planner gets the setting as is: nil keeps the automatic layout.
+    func testPlannerOptionsCarryTheSetting() {
+        XCTAssertNil(Config().plannerOptions.maxColumns)
+        var three = Config()
+        three.maxColumns = 3
+        XCTAssertEqual(three.plannerOptions.maxColumns, 3)
+    }
+
+    /// The width limit is measured against the screen, so the template no longer speaks of the window's own height.
+    func testTemplateDescribesTheScreenHeightLimit() {
+        XCTAssertTrue(Config.template.contains("limit-window-width = false     # Limit each tiled window to twice the full height of its display"))
+    }
+}

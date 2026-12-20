@@ -270,6 +270,8 @@ final class RobustnessTests: XCTestCase {
         try "limit-window-width = true".write(to: coordinator.configURL, atomically: true, encoding: .utf8)
         coordinator.reloadConfig(source: "file")
         s.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        // A display 700 points high limits the full-width second row to 1400, clear of the first row's left window.
+        s.fixedScreenHeight = 700
         s.frames[c] = s.frames[a]
         s.frames[d] = s.frames[b]
         _ = coordinator.arrange(source: "test")

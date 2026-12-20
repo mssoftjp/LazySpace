@@ -75,14 +75,15 @@ public enum LayoutEdit {
         if let reordered = reorderingSiblings(id, b, direction: direction, in: root) {
             next = layout.replacingRoot(reordered)
         } else {
+            // A move into another place changes the structure: the layout is the user's from now on.
             guard let pruned = Layout.pruneForEdit(root, removing: id) else { return layout }
-            next = layout.replacingRoot(insertBeside(b, in: pruned, id: id, direction: direction))
+            next = layout.replacingRoot(insertBeside(b, in: pruned, id: id, direction: direction)).marked(automaticShape: false)
         }
         guard direction.axis == .vertical else { return next.normalized() }
         var heights = next.leftoverHeights
         heights[id] = nil
         heights[b] = nil
-        return Layout(root: next.root, leftoverHeights: heights).normalized()
+        return Layout(root: next.root, leftoverHeights: heights, automaticShape: next.automaticShape).normalized()
     }
 
     /// The root with id and b exchanged, with their shares, when both are leaves of one split along the direction and b is next to id on that side; nil otherwise.
@@ -133,7 +134,7 @@ public enum LayoutEdit {
             }
             return node
         }
-        var next = layout.replacingRoot(replaced)
+        var next = layout.replacingRoot(replaced).marked(automaticShape: false)
         if perpendicular == .vertical {
             var heights = next.leftoverHeights
             heights[id] = nil
@@ -184,7 +185,7 @@ public enum LayoutEdit {
             guard axis == .vertical else { return resized.normalized() }
             var heights = resized.leftoverHeights
             for id in newNode.windowIDs { heights[id] = nil }
-            return Layout(root: resized.root, leftoverHeights: heights).normalized()
+            return Layout(root: resized.root, leftoverHeights: heights, automaticShape: resized.automaticShape).normalized()
         }
         return nil
     }
@@ -198,7 +199,7 @@ public enum LayoutEdit {
         guard let box = node(at: parentPath, in: root).box else { return nil }
         let newAxis: Axis = box.axis == .horizontal ? .vertical : .horizontal
         let flipped = LayoutNode.container(axis: newAxis, children: box.children, ratios: box.ratios, accordion: box.accordion)
-        var next = layout.replacingRoot(replace(at: parentPath, in: root, with: flipped))
+        var next = layout.replacingRoot(replace(at: parentPath, in: root, with: flipped)).marked(automaticShape: false)
         if newAxis == .vertical {
             var heights = next.leftoverHeights
             for leaf in flipped.windowIDs { heights[leaf] = nil }
@@ -213,7 +214,7 @@ public enum LayoutEdit {
         let parentPath = Array(path.dropLast())
         guard let box = node(at: parentPath, in: root).box, box.children.count >= 2 else { return nil }
         let flipped = LayoutNode.container(axis: box.axis, children: box.children, ratios: box.ratios, accordion: !box.accordion)
-        return layout.replacingRoot(replace(at: parentPath, in: root, with: flipped)).normalized()
+        return layout.replacingRoot(replace(at: parentPath, in: root, with: flipped)).marked(automaticShape: false).normalized()
     }
 
     // MARK: - Tree helpers

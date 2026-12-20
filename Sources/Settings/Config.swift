@@ -153,7 +153,11 @@ public struct Config: Equatable, Codable {
     public var newWindowPlacement: NewWindowPlacement = .besideFocused
     /// After the front window closes, if focus is not on a window of this Space, move it to the neighbor.
     public var focusAfterClose: Bool = true
+    /// Limits each tiled window to twice the full height of its display's screen.
     public var limitWindowWidth = false
+    /// The most windows in a row (1-10); nil arranges the rows automatically.
+    public var maxColumns: Int? = nil
+    public static let maxColumnsRange = 1...10
     /// Puts dialogs in a strip at the right edge and tiles the rest (sizes unchanged). Off by default.
     public var placeDialogsBeside: Bool = false
     /// The `move-to-space-*` shortcuts and the menu's sends also switch to the destination (move and follow). The command line is not affected.
@@ -277,7 +281,7 @@ public struct Config: Equatable, Codable {
         var c = Config()
         var problems: [String] = []
         func boolProblem(_ key: String) -> String { L(.configBoolProblem(key)) }
-        let known: Set<String> = ["gap", "gaps", "preferred-minimum", "unknown-floor", "quiet-interval", "per-app-timeout", "rule", "keys", "mode", "start-at-login", "exec-on-space-change", "exec-on-mode-change", "exec-on-window-sent", "new-window-placement", "focus-after-close", "accordion-padding", "focus-border", "notifications", "language", "show-shortcut-guide", "limit-window-width", "place-dialogs-beside", "follow-moved-window"]
+        let known: Set<String> = ["gap", "gaps", "preferred-minimum", "unknown-floor", "quiet-interval", "per-app-timeout", "rule", "keys", "mode", "start-at-login", "exec-on-space-change", "exec-on-mode-change", "exec-on-window-sent", "new-window-placement", "focus-after-close", "accordion-padding", "focus-border", "notifications", "language", "show-shortcut-guide", "limit-window-width", "max-columns", "place-dialogs-beside", "follow-moved-window"]
         for k in table.keys where !known.contains(k) { problems.append(L(.configUnknownSetting(k))) }
 
         func number(_ key: String, _ range: ClosedRange<Double>) -> Double? {
@@ -335,6 +339,11 @@ public struct Config: Equatable, Codable {
         }
         if let v = table["limit-window-width"] {
             if let b = v as? Bool { c.limitWindowWidth = b } else { problems.append(boolProblem("limit-window-width")) }
+        }
+        if let v = table["max-columns"] {
+            if let s = v as? String, s == "auto" { c.maxColumns = nil }
+            else if let n = v as? Int, maxColumnsRange.contains(n) { c.maxColumns = n }
+            else { problems.append(L(.configMaxColumnsMustBe)) }
         }
         if let v = table["place-dialogs-beside"] {
             if let b = v as? Bool { c.placeDialogsBeside = b } else { problems.append(boolProblem("place-dialogs-beside")) }
@@ -490,6 +499,7 @@ public struct Config: Equatable, Codable {
     public var plannerOptions: PlannerOptions {
         var options = PlannerOptions(gap: gap, unknownFloor: unknownFloor, maxRows: 4, preferredMinimum: preferredMinimum, accordionPadding: accordionPadding, gapVertical: gapVertical, outerLeft: outerLeft, outerTop: outerTop, outerRight: outerRight, outerBottom: outerBottom)
         options.limitWindowWidth = limitWindowWidth
+        options.maxColumns = maxColumns
         return options
     }
 
@@ -553,7 +563,8 @@ public struct Config: Equatable, Codable {
         new-window-placement = "beside-focused"  # New window placement: beside-focused (next to the previously focused window) or end
         focus-after-close = true       # After closing the focused window, focus a nearby window if no window in this Space has focus
         show-shortcut-guide = true     # Show shortcuts after the modifier keys of a shortcut are held for about 0.8 seconds. false hides only that display; shortcuts still work.
-        limit-window-width = false     # Limit each tiled window to twice its height, subject to its minimum width
+        limit-window-width = false     # Limit each tiled window to twice the full height of its display, subject to its minimum width
+        max-columns = "auto"           # Most windows in a row: "auto" or 1–10. Windows beyond it go to the next row. Applies from the next arrangement
         place-dialogs-beside = false   # After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest. Its size does not change
         follow-moved-window = false    # After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line needs --follow either way
 
@@ -667,6 +678,11 @@ public struct Config: Equatable, Codable {
         # fullscreen = "alt-shift-f"              # Toggle macOS full screen
         """
 
+    /// `max-columns` as written in the file: `"auto"` or the number.
+    public static func maxColumnsLiteral(_ value: Int?) -> String {
+        value.map(String.init) ?? "\"auto\""
+    }
+
     /// Number spelling: `8` for integral values, otherwise full precision like `8.5` (`load` reads both).
     public static func number(_ v: Double) -> String {
         v.isFinite && v == v.rounded() && abs(v) < 1e15 ? String(Int(v)) : String(v)
@@ -686,6 +702,7 @@ public struct Config: Equatable, Codable {
         out += "focus-after-close = \(focusAfterClose)\n"
         out += "show-shortcut-guide = \(showShortcutGuide)\n"
         out += "limit-window-width = \(limitWindowWidth)\n"
+        out += "max-columns = \(Config.maxColumnsLiteral(maxColumns))\n"
         out += "place-dialogs-beside = \(placeDialogsBeside)\n"
         out += "follow-moved-window = \(followMovedWindow)\n"
         out += "language = \"\(language)\"\n"

@@ -99,9 +99,15 @@ When automatic arrangement is on, you can edit tiled windows with the mouse:
 - Drag a window by its title bar and release the mouse button with the pointer over another tiled window to swap them.
 - Release it anywhere else to put the window back.
 
-In Settings › Arrangement, turn on **Limit window width to twice its height** to center wide windows in their tiles. This keeps windows from getting too wide on screens such as ultrawide displays. The next arrangement uses each window’s own height, even when windows are stacked vertically. The extra space stays in that tile, so the split proportions stay the same. An app that requires a wider window keeps its minimum width. Horizontal accordions and folded rows share the same side margins so neighboring windows remain visible, even if some windows exceed the limit. Trying to widen a window already at the limit leaves its neighbors in place. Moving a limited window while paused preserves its share of the row. Press `⌥Z` to fill the work area and press it again to restore the layout.
-
 Clicking alone never changes the layout. If a tiled window is resized another way, such as a double-click on its title bar or by the app itself, LazySpace puts it back. To fill the work area, press `⌥Z`.
+
+### Rows and wide screens
+
+In Settings › Arrangement, **Maximum windows per row** sets how many windows share a row. **Automatic**, the default, chooses the rows for you. With a number from 1 to 10, windows fill each row from left to right, then the next row down, and the last row divides the whole width among the windows left: with 4, five windows make a row of four and a row of one. When the apps’ minimum widths leave no room for that many windows side by side, a row holds fewer, or overlaps as any row that does not fit. With 1, every window gets its own row, even more than four. A new window still joins beside the window you were using, or at the end when **Place new windows** says so. The rows close up when a window closes, and a window that comes back returns to its place when it can. Widths you change by hand stay where they can.
+
+Changing the number moves no windows right away. Rows that LazySpace built on its own take the new number at the next arrangement. Rows you rearranged by hand, by moving or joining windows, stay as they are until you choose **Arrange Now** (`⌥⇧A`, or `lazyspace arrange`), which rebuilds them to the number. Rows arranged by a LazySpace version from before this setting count as rows you arranged by hand: choose **Arrange Now** once on each Space to start using the number there. With **Automatic**, nothing is rebuilt: new windows join the rows you already have.
+
+Turn on **Limit window width to twice the screen height** to center wide windows in their tiles. This keeps windows from getting too wide on screens such as ultrawide displays. The limit is twice the full height of the display the window is on; the menu bar, the Dock, gaps, and rows do not lower it. The extra space stays in that tile, so the split proportions stay the same. An app that requires a wider window keeps its minimum width. Horizontal accordions and folded rows share the same side margins so neighboring windows remain visible, even if some windows exceed the limit. Trying to widen a window already at the limit leaves its neighbors in place. Moving a limited window while paused preserves its share of the row. Press `⌥Z` to fill the work area and press it again to restore the layout.
 
 ### Spaces
 
@@ -117,7 +123,7 @@ Clicking alone never changes the layout. If a tiled window is resized another wa
 Choose **Settings…** from the menu bar.
 
 - **General**: access, **Open at Login**, language, and notifications.
-- **Arrangement**: keeping fixed-size windows next to arranged windows, spacing between windows, where new windows go, and an optional border around the focused window.
+- **Arrangement**: keeping fixed-size windows next to arranged windows, the window width limit, spacing between windows, where new windows go, the most windows in a row, and an optional border around the focused window.
 - **Shortcuts**: shortcuts for the main mode. Double-click a shortcut or press Return to change it; Delete removes it, Option-Delete restores its default, and **Restore Defaults** resets the whole list. Below the list, a warning appears only when switching to the neighboring Space cannot work, and it says what to change. Above the list, **When moving a window to another Space, switch to that Space** makes the Spaces shortcuts and the menu go with the window they move.
 - **Apps**: apps whose windows are never tiled, kept floating, or opened on another desktop. Each row shows the app's name and its bundle identifier; the name comes from the running app or the installed app, so it is blank for an app that is not installed and for a prefix rule such as `com.microsoft.*`. The identifier is the editable part. Right-click a row to choose **Don't Arrange**, **Floating**, or **Open on Desktop** and a desktop from 1 to 9. Choosing another action for a row that opens on a desktop drops its desktop number and `follow`. `follow` and title conditions are set in the configuration file.
 - **Advanced**: the configuration file.
@@ -147,10 +153,11 @@ You can change settings in the Settings window or in the file `~/.config/lazyspa
 |---|---|---|
 | `language` | `"system"` | `"system"`, `"en"`, `"de"`, `"es"`, `"fr"`, `"ja"`, `"ko"`, `"pt-BR"`, `"zh-Hans"`, or `"zh-Hant"` |
 | `gap` | `0` | Space between windows, 0–200 points (rounded to whole points). `[gaps]` sets `inner-horizontal`, `inner-vertical`, `outer-left`, `outer-top`, `outer-right`, and `outer-bottom` separately (each 0–200) |
-| `limit-window-width` | `false` | Limit each tiled window to twice its height, subject to the app’s minimum width |
+| `limit-window-width` | `false` | Limit each tiled window to twice the full height of its display, subject to the app’s minimum width |
 | `place-dialogs-beside` | `false` | After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest |
 | `follow-moved-window` | `false` | After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line is not affected |
 | `new-window-placement` | `"beside-focused"` | Where new windows join. `"end"` adds them at the end |
+| `max-columns` | `"auto"` | The most windows in a row: `"auto"` or 1–10. Windows beyond it go to the next row (see Rows and wide screens above) |
 | `focus-after-close` | `true` | After the focused window closes, focus a nearby window if no window on this Space has focus |
 | `accordion-padding` | `30` | Width of the strip shown for other windows in an accordion or in a row that does not fit, 0–200 points (rounded to whole points) |
 | `preferred-minimum` | `[400, 300]` | A size hint (each 0–100000 points) for how many rows to use, for whether a new window fits in the space below a short window, and for how narrow a window gets when a row does not fit. Not an enforced minimum |

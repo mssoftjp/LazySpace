@@ -70,6 +70,7 @@ enum SettingsPaneLayout {
     /// Titles in the label column shared by General and Arrangement.
     static let formLabels: [LocalizedStringResource] = [
         .settingsWindowLanguage, .settingsWindowNotificationsTitle, .settingsWindowWindowSpacing, .settingsWindowPlaceNewWindows,
+        .settingsWindowMaximumWindowsPerRow,
         .settingsWindowBorder, .settingsWindowBorderWidth, .settingsWindowBorderColor,
     ]
 
@@ -315,6 +316,25 @@ final class SettingsForm: NSView {
         stack.widthAnchor.constraint(equalToConstant: columnWidth).isActive = true
         host.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         box.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
+        return stack
+    }
+
+    /// A control with its explanation under it, both at the control column's leading edge; the explanation wraps at its right edge.
+    static func controlColumn(_ control: NSView, explanation: String, columnWidth: CGFloat) -> NSView {
+        let caption = NSTextField.settingsText(explanation)
+        caption.font = .systemFont(ofSize: 11)
+        caption.textColor = .secondaryLabelColor
+        caption.maximumNumberOfLines = 0
+        caption.cell?.wraps = true
+        caption.preferredMaxLayoutWidth = columnWidth
+        caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let stack = NSStackView(views: [control, caption])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.widthAnchor.constraint(equalToConstant: columnWidth).isActive = true
+        caption.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 

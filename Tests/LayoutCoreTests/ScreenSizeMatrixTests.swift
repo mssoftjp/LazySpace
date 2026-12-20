@@ -9,6 +9,13 @@ final class ScreenSizeMatrixTests: XCTestCase {
     struct Screen {
         let name: String
         let area: CGRect
+        /// The whole screen's height in points: the menu bar and the work area, and the Dock when it is below.
+        let height: Double
+        init(name: String, area: CGRect, height: Double? = nil) {
+            self.name = name
+            self.area = area
+            self.height = height ?? area.maxY
+        }
     }
 
     /// Work areas in points: the screen below the menu bar (33 points with a camera housing, 24 or 25 without), and without the Dock unless named.
@@ -20,7 +27,7 @@ final class ScreenSizeMatrixTests: XCTestCase {
         Screen(name: "14-inch laptop, larger text", area: CGRect(x: 0, y: 33, width: 1352, height: 845)),
         Screen(name: "14-inch laptop, more space", area: CGRect(x: 0, y: 33, width: 1800, height: 1136)),
         Screen(name: "14-inch laptop, Dock at the left", area: CGRect(x: 70, y: 33, width: 1442, height: 949)),
-        Screen(name: "14-inch laptop, Dock below", area: CGRect(x: 0, y: 33, width: 1512, height: 879)),
+        Screen(name: "14-inch laptop, Dock below", area: CGRect(x: 0, y: 33, width: 1512, height: 879), height: 982),
         Screen(name: "15-inch laptop, larger text", area: CGRect(x: 0, y: 33, width: 1440, height: 899)),
         Screen(name: "16-inch laptop", area: CGRect(x: 0, y: 33, width: 1728, height: 1084)),
         Screen(name: "16-inch laptop, larger text", area: CGRect(x: 0, y: 33, width: 1496, height: 934)),
@@ -40,11 +47,12 @@ final class ScreenSizeMatrixTests: XCTestCase {
         Screen(name: "full HD display left of the main one", area: CGRect(x: -1920, y: 25, width: 1920, height: 1055)),
     ]
 
-    func testWindowWidthLimitUsesEachTileAndPreservesAllocations() throws {
+    func testWindowWidthLimitUsesTheScreenHeightAndPreservesAllocations() throws {
         var options = PlannerOptions()
         options.limitWindowWidth = true
         let a = WindowID(1), b = WindowID(2)
         for screen in Self.screens {
+            options.screenHeight = screen.height
             for layout in [Layout(root: .leaf(a)), Planner.rowLayout([a, b], rows: 1),
                            Planner.rowLayout([a, b], rows: 2)] {
                 guard case .fits(let original) = Planner.fit(layout, in: screen.area, constraints: [:]),
@@ -53,7 +61,7 @@ final class ScreenSizeMatrixTests: XCTestCase {
                 XCTAssertEqual(plan.allocatedRects, original.rects, screen.name)
                 for (id, slot) in original.rects {
                     let frame = try XCTUnwrap(plan.rects[id])
-                    XCTAssertEqual(frame.width, min(slot.width, 2 * slot.height), screen.name)
+                    XCTAssertEqual(frame.width, min(slot.width, 2 * screen.height), screen.name)
                     XCTAssertEqual(frame.midX, slot.midX, accuracy: 0.5, screen.name)
                     XCTAssertEqual(frame.height, slot.height)
                     XCTAssertEqual(frame.minY, slot.minY)
@@ -425,6 +433,8 @@ final class ScreenSizeMatrixTests: XCTestCase {
             ("a window beside a column holding a row", 4, row([w[0], column([w[1], row([w[2], w[3]])])])),
         ]
         for screen in Self.screens {
+            var options = options
+            if options.limitWindowWidth { options.screenHeight = screen.height }
             let box = options.tilingArea(screen.area)
             for shape in shapes {
                 for sequence in Self.combinations(Self.kinds.count, shape.count) {

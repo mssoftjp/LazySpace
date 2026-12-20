@@ -24,6 +24,10 @@ final class FakeSystem: WindowSystem {
     var space: UInt64? = 7
     var focused: WindowID?
     var screenLocked = false
+    /// What `screenHeight(containing:)` answers (`limit-window-width`); 0, unknown, by default.
+    var displayHeight: Double = 0
+    var screenHeightReads = 0
+    func screenHeight(containing workArea: CGRect) -> Double { screenHeightReads += 1; return displayHeight }
     var focusCalls: [WindowID] = []
     var delayedFocus = false
     var pendingActivations: [() -> Void] = []

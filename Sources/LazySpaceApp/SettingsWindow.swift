@@ -103,6 +103,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let placementPopup = NSPopUpButton()
     private let placementPreview = ActionPictogramView()
     private let limitWidthBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    /// Automatic (tag 0), then 1 through 10 (tag = the number).
+    private let maxColumnsPopup = NSPopUpButton()
     private let dialogsBesideBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let accessIcon = NSImageView()
     private let accessState = NSTextField(labelWithString: "")
@@ -880,7 +882,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             explanation: L(.settingsWindowKeepsWindowsLikeCalculatorOr),
             columnWidth: form.controlColumnWidth
         ))
-        limitWidthBox.title = L(.settingsWindowLimitWindowWidth)
+        limitWidthBox.title = L(.settingsWindowLimitWindowWidthToScreenHeight)
         limitWidthBox.target = self
         limitWidthBox.action = #selector(controlChanged)
         form.addPlain(SettingsForm.checkboxColumn(
@@ -890,6 +892,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ))
         form.addLabeled(L(.settingsWindowWindowSpacing), numberedControl(gapField, unit: L(.settingsWindowGapUnit), error: gapError))
         form.addLabeled(L(.settingsWindowPlaceNewWindows), placementRow)
+        maxColumnsPopup.removeAllItems()
+        maxColumnsPopup.addItem(withTitle: L(.settingsWindowMaximumWindowsPerRowAutomatic))
+        maxColumnsPopup.lastItem?.tag = 0
+        for n in Config.maxColumnsRange {
+            maxColumnsPopup.addItem(withTitle: String(n))
+            maxColumnsPopup.lastItem?.tag = n
+        }
+        maxColumnsPopup.target = self; maxColumnsPopup.action = #selector(controlChanged)
+        maxColumnsPopup.setAccessibilityLabel(L(.settingsWindowMaximumWindowsPerRow))
+        form.addLabeled(L(.settingsWindowMaximumWindowsPerRow), SettingsForm.controlColumn(
+            maxColumnsPopup, explanation: L(.settingsWindowWindowsBeyondThisNumberGo), columnWidth: form.controlColumnWidth))
         form.addLabeled(L(.settingsWindowBorder), borderBox)
         borderWidthRow = form.addLabeled(L(.settingsWindowBorderWidth), numberedControl(borderWidthField, unit: L(.settingsWindowBorderWidthUnit), error: borderWidthError))
         borderColorRow = form.addLabeled(L(.settingsWindowBorderColor), borderColorWell)
@@ -1347,6 +1360,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         placementPopup.selectItem(at: c.newWindowPlacement == .besideFocused ? 0 : 1)
         renderPlacementPreview()
         limitWidthBox.state = c.limitWindowWidth ? .on : .off
+        maxColumnsPopup.selectItem(withTag: c.maxColumns ?? 0)
         dialogsBesideBox.state = c.placeDialogsBeside ? .on : .off
         renderLogin()
         renderAccess()
@@ -1603,6 +1617,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         var changed = false
         if next.newWindowPlacement != placement { next.newWindowPlacement = placement; changed = true }
         if next.limitWindowWidth != (limitWidthBox.state == .on) { next.limitWindowWidth = limitWidthBox.state == .on; changed = true }
+        let maxColumns = maxColumnsPopup.selectedTag() > 0 ? maxColumnsPopup.selectedTag() : nil
+        if next.maxColumns != maxColumns { next.maxColumns = maxColumns; changed = true }
         if next.placeDialogsBeside != (dialogsBesideBox.state == .on) { next.placeDialogsBeside = dialogsBesideBox.state == .on; changed = true }
         if let id = languagePopup.selectedItem?.representedObject as? String, id != SettingsRules.languageID(next.language) {
             next.language = id

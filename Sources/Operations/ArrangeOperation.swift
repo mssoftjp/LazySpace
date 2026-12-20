@@ -75,6 +75,75 @@ public final class ArrangeOperation {
     /// The allocated tiles of windows `limit-window-width` narrowed in the frames written with `resultingShape`.
     public private(set) var resultingWidthAllocations: [WindowID: CGRect] = [:]
 
+    // MARK: Grid (`max-columns`)
+
+    /// What `max-columns` (`PlannerOptions.maxColumns`) does to a saved layout; nothing without it. A first layout is always the grid.
+    public enum ShapeRule: Equatable {
+        /// The explicit arrangement: the grid of the current order with even shares, even from a custom layout.
+        case rebuild
+        /// Automatic arrangements, adding a waiting window, float: a layout marked `automaticShape` is wrapped again in its order after windows
+        /// join or leave, keeping the shares of unchanged rows; a custom layout stays as it is.
+        case follow
+        /// Edits: the layout the edit made, never wrapped again.
+        case keep
+    }
+    public var shapeRule: ShapeRule = .follow
+
+    /// Whether this arrangement's layout is the grid, so recalculations and overflow relief keep it one.
+    private var gridded = false
+
+    /// The most columns for these windows (`Planner.gridColumns`). When the dialog region alone costs columns, the region gives way, as it does
+    /// before it would make tiles fold: also when no count fits beside it and one does without it (the count a folding grid would keep is not
+    /// a count that fits).
+    private func gridColumns(_ order: [WindowID], area: CGRect, constraints: [WindowID: SizeKnowledge], maximums: [WindowID: CGSize], current: Int? = nil) -> Int {
+        let fitting = Planner.fittingColumns(for: order, in: area, constraints: constraints, options: options, maximums: maximums)
+        if options.reservesRegion, let fallback = regionFallback, !regionDropped,
+           let free = Planner.fittingColumns(for: order, in: area, constraints: constraints, options: fallback, maximums: maximums),
+           free > (fitting ?? 0), dropRegion() {
+            return free
+        }
+        return fitting ?? Planner.foldingColumns(for: order, options: options, current: current)
+    }
+
+    /// The layout's windows, in its order, wrapped into the grid; `even` resets every share. Otherwise rows that keep their count keep their
+    /// shares by position: the layout's own when its rows stay as they are (an observed resize included), else the saved layout's, from before
+    /// windows joined or left (the layout itself is already pruned, which spreads a row's shares over fewer windows).
+    private func wrapped(_ layout: Layout, area: CGRect, constraints: [WindowID: SizeKnowledge], maximums: [WindowID: CGSize], even: Bool) -> Layout {
+        let order = layout.windowIDs
+        guard !order.isEmpty else { return layout }
+        gridded = true
+        // A grid that must fold anyway keeps its count, unless the arrangement starts it over.
+        let current = even ? nil : (layout.gridRows ?? priorLayout?.gridRows)?.rows.map(\.count).max()
+        let columns = gridColumns(order, area: area, constraints: constraints, maximums: maximums, current: current)
+        if even { return Planner.gridLayout(order, columns: columns) }
+        let rows = stride(from: 0, to: order.count, by: columns).map { Array(order[$0..<min($0 + columns, order.count)]) }
+        return Planner.gridLayout(order, columns: columns, keeping: layout.gridRows?.rows == rows || priorLayout?.root == nil ? layout : priorLayout)
+    }
+
+    /// A recalculation of the grid after minimums came to light: fewer columns when the current count no longer holds them without folding.
+    /// Never more within one arrangement, so a recalculation cannot swing back.
+    private func narrowedGrid(_ layout: Layout, area: CGRect, constraints: [WindowID: SizeKnowledge], maximums: [WindowID: CGSize]) -> Layout? {
+        guard gridded, let current = layout.gridRows?.rows.map(\.count).max() else { return nil }
+        let columns = gridColumns(layout.windowIDs, area: area, constraints: constraints, maximums: maximums, current: current)
+        guard columns < current else { return nil }
+        return Planner.gridLayout(layout.windowIDs, columns: columns, keeping: layout)
+    }
+
+    /// How overflow relief sees a grid: every candidate wrapped again from the windows that remain, in their order, so a floated window leaves
+    /// no hole and the rest are judged in the rows they would take. Nothing for a layout that is not the grid (a custom layout stays as it is).
+    /// Pure: the dialog region is not dropped from here.
+    private func reliefReshape(area: CGRect, constraints: [WindowID: SizeKnowledge], maximums: [WindowID: CGSize]) -> (Layout) -> Layout {
+        guard gridded else { return { $0 } }
+        let options = options
+        return { layout in
+            let order = layout.windowIDs
+            guard !order.isEmpty else { return layout }
+            let current = layout.gridRows?.rows.map(\.count).max()
+            let columns = Planner.gridColumns(for: order, in: area, constraints: constraints, options: options, maximums: maximums, current: current)
+            return Planner.gridLayout(order, columns: columns, keeping: layout)
+        }
+    }
+
     // MARK: Dialog region (`place-dialogs-beside`)
 
     /// Options without the region reservation. When tiles do not fit, this is tried before floating tiles; nil means not tried.
@@ -327,6 +396,11 @@ public final class ArrangeOperation {
                     }
                 }
                 resultingLayout = prior.removing(gone).normalized()
+                // A grid keeps no hole where windows left; with no window to measure, as many columns as before at most.
+                if let columns = options.maxColumns, let layout = resultingLayout, let widest = layout.gridRows?.rows.map(\.count).max(),
+                   shapeRule == .rebuild || (shapeRule == .follow && prior.automaticShape) {
+                    resultingLayout = Planner.gridLayout(layout.windowIDs, columns: min(columns, widest), keeping: shapeRule == .rebuild ? nil : layout)
+                }
                 let note = dialogPlacementMessage()
                 let apps = snapshot.unobservedApps.map(displayName).joined(separator: Copy.listSeparator)
                 let none = reclaiming
@@ -354,6 +428,12 @@ public final class ArrangeOperation {
         }
 
         progress?(L(.arrangeOperationCalculatingLayout))
+        // `limit-window-width` measures the display this work area is on, the whole screen and not the work area.
+        if options.limitWindowWidth {
+            let height = system.screenHeight(containing: snapshot.workArea)
+            options.screenHeight = height
+            regionFallback?.screenHeight = height
+        }
         // The reservation does not fit the current work area (moved to a smaller screen, larger gaps): drop the region instead of silently ignoring it.
         if options.reservationIgnored(in: snapshot.workArea) { _ = dropRegion() }
         let focused = system.focusedWindowID()
@@ -373,6 +453,8 @@ public final class ArrangeOperation {
         var constraints = knowledge.constraints(for: ids, spaceID: snapshot.spaceID, workArea: snapshot.workArea)
         // With existing layout intent, remove vanished windows and add new ones at the siblings' average weight before distributing.
         var baseLayout: Layout
+        // A saved layout `max-columns` wraps again: new windows go to the end of the order instead of stacking into leftover height.
+        let wrapsPrior = options.maxColumns != nil && (shapeRule == .rebuild || (shapeRule == .follow && priorLayout?.automaticShape == true))
         if let prior = priorLayout, prior.root != nil {
             var layout = prior.removing(Set(prior.windowIDs).subtracting(ids))
             // With an edit (transform), how new windows are inserted is also up to the edit.
@@ -392,25 +474,38 @@ public final class ArrangeOperation {
                     let need = CGSize(
                         width: max(known?.width ?? 0, options.preferredMinimum.width),
                         height: max(known?.height ?? 0, options.preferredMinimum.height))
-                    if tiled, let host = layout.unusedStackHost(rects: frames, area: options.tilingArea(snapshot.workArea), need: need) {
+                    if tiled, !wrapsPrior, let host = layout.unusedStackHost(rects: frames, area: options.tilingArea(snapshot.workArea), need: need) {
                         layout = layout.inserting(id, stackingBelow: host.id, hostHeight: host.usedHeight, unusedHeight: host.unusedHeight)
                     } else {
-                        layout = layout.inserting(id)
+                        // The grid takes new windows at the true end of its order, after the windows already added in this batch.
+                        layout = wrapsPrior ? layout.appending(id) : layout.inserting(id)
                     }
                 }
             }
             baseLayout = layout
         } else {
+            // Windows returning into an emptied layout (`.follow` with an edit) bring their own layout: the grid built here is provisional, and the
+            // region is judged on the edit's result below, not given way for this one. Ordinary edits (`.keep`) start from this layout as before.
+            let provisional = options.maxColumns != nil && transform != nil && shapeRule == .follow
+            // The grid's columns come before the dialog region, as tiles that fit side by side do.
+            if options.maxColumns != nil, options.reservesRegion, !provisional {
+                _ = gridColumns(ids, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea))
+            }
             var initial = Planner.initial(for: ids, in: snapshot.workArea, constraints: constraints, options: options, maximums: initialMaximums(ids, workArea: snapshot.workArea))
-            if case .unfit = initial, dropRegion() {
+            if case .unfit = initial, !provisional, dropRegion() {
                 initial = Planner.initial(for: ids, in: snapshot.workArea, constraints: constraints, options: options, maximums: initialMaximums(ids, workArea: snapshot.workArea))
             }
+            gridded = options.maxColumns != nil
             switch initial {
             case .fits(let p): baseLayout = p.layout
             case .unfit:
                 // Build the tree even if no row count meets the preferred size; windows that do not fit are floated later.
-                let rows = max(1, min(options.maxRows, max(ids.count, 1)))
-                baseLayout = Planner.rowLayout(ids, rows: rows)
+                if let columns = options.maxColumns {
+                    baseLayout = Planner.gridLayout(ids, columns: min(max(1, columns), ids.count))
+                } else {
+                    let rows = max(1, min(options.maxRows, max(ids.count, 1)))
+                    baseLayout = Planner.rowLayout(ids, rows: rows)
+                }
             }
         }
         // The edit (transforming layout intent).
@@ -440,6 +535,8 @@ public final class ArrangeOperation {
             // Do not let the edit revive IDs that closed, moved to another Space, or became rule-excluded between acceptance and observation.
             baseLayout = edited.removing(Set(edited.windowIDs).subtracting(ids))
             for id in ids where !baseLayout.windowIDs.contains(id) { baseLayout = baseLayout.inserting(id) }
+            // The edit's result is the layout now, even into an emptied one (windows returning to their home): it is the grid only if wrapped below.
+            gridded = false
         }
         if adoptObservedProportions, priorLayout != nil, transform == nil, case .split(let axis, _, _)? = baseLayout.root {
             let caps = initialMaximums(ids, workArea: snapshot.workArea)
@@ -459,6 +556,13 @@ public final class ArrangeOperation {
                 }
             }
         }
+        // `max-columns`: the explicit arrangement makes any layout the grid again; other arrangements wrap only a layout LazySpace made (after an
+        // edit, the edit's own result decides), after windows joined or left in its order.
+        if options.maxColumns != nil, priorLayout?.root != nil || transform != nil, baseLayout.root != nil,
+           shapeRule == .rebuild || (shapeRule == .follow && baseLayout.automaticShape) {
+            baseLayout = wrapped(baseLayout, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea),
+                                 even: shapeRule == .rebuild)
+        }
         dropRegionUnlessTilesFitBesideIt(baseLayout, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea))
         var planOutcome = Planner.fit(baseLayout, in: snapshot.workArea, constraints: constraints, options: options, maximums: initialMaximums(ids, workArea: snapshot.workArea), focused: focused)
         if case .unfit = planOutcome, dropRegion() {
@@ -474,12 +578,14 @@ public final class ArrangeOperation {
             let prefer = adding.sorted() + baseLayout.windowIDs.reversed().filter { !adding.contains($0) }
             let relieved = OverflowRelief.relieve(
                 baseLayout, in: snapshot.workArea, constraints: constraints, options: options,
-                maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea), preferring: prefer, focused: focused)
+                maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea), preferring: prefer, focused: focused,
+                reshape: reliefReshape(area: snapshot.workArea, constraints: constraints, maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea)))
             let moving = inspection.targets.filter { relieved.floated.contains($0.id) }
             let nextIDs = inspection.targets.map(\.id).filter { !relieved.floated.contains($0) }
             let nextConstraints = knowledge.constraints(for: nextIDs, spaceID: snapshot.spaceID, workArea: snapshot.workArea)
+            let reliefLayout = relieved.layout
             let nextOutcome = Planner.fit(
-                relieved.layout, in: snapshot.workArea, constraints: nextConstraints, options: options,
+                reliefLayout, in: snapshot.workArea, constraints: nextConstraints, options: options,
                 maximums: knowledge.maximums(for: nextIDs, workArea: snapshot.workArea), focused: focused)
             if !moving.isEmpty, case .fits = nextOutcome {
                 inspection.targets.removeAll { relieved.floated.contains($0.id) }
@@ -489,7 +595,7 @@ public final class ArrangeOperation {
                 let keptTiming = builder.timing
                 builder = ResultBuilder(id: id, startedAt: startedAt, snapshot: snapshot, inspection: inspection, limits: limits, kind: kind)
                 builder.timing = keptTiming
-                baseLayout = relieved.layout
+                baseLayout = reliefLayout
                 planOutcome = nextOutcome
                 if ids.isEmpty {
                     resultingLayout = baseLayout.normalized()
@@ -860,6 +966,10 @@ public final class ArrangeOperation {
             constraints = knowledge.constraints(for: ids, spaceID: snapshot.spaceID, workArea: snapshot.workArea)
             // Minimums learned while writing can make the tiles overlap beside the region; the region gives way first, as before planning.
             dropRegionUnlessTilesFitBesideIt(plan.layout, area: snapshot.workArea, constraints: constraints, maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea))
+            // A grid that no longer holds its windows' minimums side by side takes fewer columns instead of folding.
+            if let narrower = narrowedGrid(plan.layout, area: snapshot.workArea, constraints: constraints, maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea)) {
+                plan.layout = narrower
+            }
             switch Planner.fit(plan.layout, in: snapshot.workArea, constraints: constraints, options: options, maximums: knowledge.maximums(for: ids, workArea: snapshot.workArea), focused: focused) {
             case .fits(let replanned):
                 plan = replanned
@@ -1182,13 +1292,15 @@ public final class ArrangeOperation {
         let prefer = adding.sorted() + plan.layout.windowIDs.reversed().filter { !adding.contains($0) }
         let maximums = knowledge.maximums(for: plan.layout.windowIDs, workArea: area)
         let relieved = OverflowRelief.relieve(
-            plan.layout, in: area, constraints: constraints, options: options, maximums: maximums, preferring: prefer, focused: system.focusedWindowID())
+            plan.layout, in: area, constraints: constraints, options: options, maximums: maximums, preferring: prefer, focused: system.focusedWindowID(),
+            reshape: reliefReshape(area: area, constraints: constraints, maximums: maximums))
         guard !relieved.floated.isEmpty else { return nil }
         let moving = inspection.targets.filter { relieved.floated.contains($0.id) }
         guard !moving.isEmpty else { return nil }
         let ids = inspection.targets.map(\.id).filter { !relieved.floated.contains($0) }
+        let layout = relieved.layout
         guard case .fits(let reduced) = Planner.fit(
-            relieved.layout, in: area, constraints: constraints, options: options, maximums: knowledge.maximums(for: ids, workArea: area), focused: system.focusedWindowID()
+            layout, in: area, constraints: constraints, options: options, maximums: knowledge.maximums(for: ids, workArea: area), focused: system.focusedWindowID()
         ) else { return nil }
         builder.floatAside(moving.map(\.id), reason: Self.overflowFloatReason, code: Self.overflowFloatCode, windows: moving)
         inspection = builder.inspection

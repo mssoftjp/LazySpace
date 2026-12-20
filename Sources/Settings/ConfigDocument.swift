@@ -116,6 +116,7 @@ public enum ConfigDocument {
             try syncBool("focus-after-close", previous.focusAfterClose, next.focusAfterClose)
             try syncBool("show-shortcut-guide", previous.showShortcutGuide, next.showShortcutGuide)
             try syncBool("limit-window-width", previous.limitWindowWidth, next.limitWindowWidth)
+            if previous.maxColumns != next.maxColumns { try setRoot("max-columns", Config.maxColumnsLiteral(next.maxColumns)) }
             try syncBool("place-dialogs-beside", previous.placeDialogsBeside, next.placeDialogsBeside)
             try syncBool("follow-moved-window", previous.followMovedWindow, next.followMovedWindow)
             try syncString("language", previous.language, next.language)

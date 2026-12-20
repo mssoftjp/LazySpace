@@ -94,6 +94,11 @@ public struct PlannerOptions: Equatable {
     /// Width (pt) of the visible strip of unfocused accordion windows; 0 overlaps them completely.
     public var accordionPadding: Double
     public var limitWindowWidth = false
+    /// With `limitWindowWidth`, a tiled window is at most twice this wide: the full logical height of the display the area is on (points),
+    /// never the work area's or a tile's. 0 means unknown, and then nothing is limited. Set by whoever knows the display, not by `Config`.
+    public var screenHeight: Double = 0
+    /// `max-columns`: at most this many windows to a row, in their order, then the next row; nil keeps the first layout's rows above.
+    public var maxColumns: Int? = nil
     /// Width reserved on the right for the dialog region (region plus gap); 0 for none.
     public var reservedRight: Double = 0
     /// Height reserved at the bottom for the dialog region (region plus gap). Never used together with the right reservation.
@@ -203,12 +208,14 @@ public enum Planner {
             var plan = Plan(layout: layout, rects: rects, assumedUnknown: assumed, rows: 0, shape: Layout(root: shape, leftoverHeights: layout.leftoverHeights))
             // Apply the preference after both axes and app limits are settled. Never redistribute the
             // margin or feed it back into the split ratios on the next arrangement.
-            if options.limitWindowWidth {
+            // One width for the whole display: twice its full height, whatever the tile's height, the work area, or the gaps.
+            if options.limitWindowWidth, options.screenHeight > 0 {
+                let widest = (2 * options.screenHeight).rounded(.down)
                 func reduction(_ id: WindowID) -> Double {
                     guard let slot = rects[id] else { return 0 }
                     let minimum = constraints[id]?.size?.width ?? 0
                     let floorWidth = wholePoints(minimum > 0 ? minimum : options.unknownFloor.width)
-                    return max(0, slot.width - max(2 * slot.height, floorWidth))
+                    return max(0, slot.width - max(widest, floorWidth))
                 }
                 func limit(_ node: LayoutNode) {
                     // Equal insets preserve every exposed edge, including nested columns and folds.
@@ -233,7 +240,7 @@ public enum Planner {
     }
 
     /// Initial layout. Prefers horizontal; if one row does not fit, adds rows up to a bound.
-    /// Candidates are limited to rows of horizontal splits stacked vertically.
+    /// Candidates are limited to rows of horizontal splits stacked vertically. With `maxColumns`, the grid instead (`grid`).
     public static func initial(
         for ids: [WindowID],
         in area: CGRect,
@@ -245,6 +252,7 @@ public enum Planner {
             let empty = Layout(root: nil)
             return .fits(Plan(layout: empty, rects: [:], assumedUnknown: [], rows: 0, shape: empty))
         }
+        if options.maxColumns != nil { return grid(for: ids, in: area, constraints: constraints, options: options, maximums: maximums) }
         // In order: the fewest comfortable rows without folding, one folded row, the fewest rows that fit without folding, any folded rows.
         var firstFailure: Unfit?
         var firstFit: Plan?
@@ -271,11 +279,82 @@ public enum Planner {
         return .unfit(firstFailure!)
     }
 
+    /// The most columns `max-columns` allows here: from `maxColumns` (at most the window count) down to 1, the first whose grid holds every
+    /// window's known or learned minimum and the gaps without folding. The preferred minimum is a preference and never lowers it.
+    /// When none does, `current` (the count the windows are in now, so a grid that must fold keeps folding the same way instead of turning over
+    /// on the next arrangement) or else `maxColumns`: the grid then folds, or overflow relief floats windows, as without the setting.
+    public static func gridColumns(for ids: [WindowID], in area: CGRect, constraints: [WindowID: SizeKnowledge], options: PlannerOptions,
+                                   maximums: [WindowID: CGSize] = [:], current: Int? = nil) -> Int {
+        fittingColumns(for: ids, in: area, constraints: constraints, options: options, maximums: maximums)
+            ?? foldingColumns(for: ids, options: options, current: current)
+    }
+
+    /// The count `gridColumns` takes when no count fits: `current` (at most `maxColumns`), else `maxColumns`.
+    public static func foldingColumns(for ids: [WindowID], options: PlannerOptions, current: Int? = nil) -> Int {
+        current.map { min(max(1, $0), mostColumns(ids, options: options)) } ?? mostColumns(ids, options: options)
+    }
+
+    /// The most columns whose grid holds the windows without folding (`gridColumns`); nil when no count does, which a count chosen to fold
+    /// must not be compared as if it fit.
+    public static func fittingColumns(for ids: [WindowID], in area: CGRect, constraints: [WindowID: SizeKnowledge], options: PlannerOptions,
+                                      maximums: [WindowID: CGSize] = [:]) -> Int? {
+        var unfolded = options
+        unfolded.folds = false
+        for columns in stride(from: mostColumns(ids, options: options), through: 1, by: -1) {
+            if case .fits = fit(gridLayout(ids, columns: columns), in: area, constraints: constraints, options: unfolded, maximums: maximums) { return columns }
+        }
+        return nil
+    }
+
+    private static func mostColumns(_ ids: [WindowID], options: PlannerOptions) -> Int { max(1, min(options.maxColumns ?? ids.count, ids.count)) }
+
+    /// The `max-columns` grid of these windows in this order (`gridColumns`), keeping the shares of `previous` where its rows match (`gridLayout`).
+    public static func grid(for ids: [WindowID], in area: CGRect, constraints: [WindowID: SizeKnowledge], options: PlannerOptions,
+                            maximums: [WindowID: CGSize] = [:], keeping previous: Layout? = nil) -> PlanOutcome {
+        guard !ids.isEmpty else {
+            let empty = Layout(root: nil)
+            return .fits(Plan(layout: empty, rects: [:], assumedUnknown: [], rows: 0, shape: empty))
+        }
+        let columns = gridColumns(for: ids, in: area, constraints: constraints, options: options, maximums: maximums)
+        let layout = gridLayout(ids, columns: columns, keeping: previous)
+        switch fit(layout, in: area, constraints: constraints, options: options, maximums: maximums) {
+        case .fits(var plan):
+            plan.rows = (ids.count + columns - 1) / columns
+            return .fits(plan)
+        case .unfit(let unfit):
+            return .unfit(unfit)
+        }
+    }
+
+    /// Rows of at most `columns` windows in this order, left to right and then down; every row divides its own width evenly, the last included,
+    /// and the rows divide the height evenly. With `previous`, a row holding as many windows as the same row there keeps that row's shares,
+    /// the rows keep their shares when there are as many rows, and the short heights stay only when every row is unchanged; a grid that matches
+    /// `previous` window for window is `previous` itself, so wrapping again never changes a layout that needs no change.
+    public static func gridLayout(_ ids: [WindowID], columns: Int, keeping previous: Layout? = nil) -> Layout {
+        let columns = max(1, columns)
+        let rows = stride(from: 0, to: ids.count, by: columns).map { Array(ids[$0..<min($0 + columns, ids.count)]) }
+        guard !rows.isEmpty else { return Layout(root: nil) }
+        let old = previous?.gridRows
+        if let previous, let old, old.rows == rows { return previous.marked(automaticShape: true) }
+        func even(_ count: Int) -> [Double] { Array(repeating: 1 / Double(count), count: count) }
+        func row(_ index: Int) -> LayoutNode {
+            let members = rows[index]
+            if members.count == 1 { return .leaf(members[0]) }
+            let kept = old.flatMap { $0.rows.indices.contains(index) && $0.rows[index].count == members.count ? $0.rowRatios[index] : nil }
+            return .split(.horizontal, children: members.map { .leaf($0) }, ratios: kept ?? even(members.count))
+        }
+        let sameRows = old.map { $0.rows.map(\.count) == rows.map(\.count) } ?? false
+        let heights = sameRows ? (previous?.leftoverHeights ?? [:]).filter { ids.contains($0.key) } : [:]
+        if rows.count == 1 { return Layout(root: row(0), leftoverHeights: heights, automaticShape: true) }
+        let shares = old.flatMap { $0.rows.count == rows.count ? $0.columnRatios : nil } ?? even(rows.count)
+        return Layout(root: .split(.vertical, children: rows.indices.map(row), ratios: shares), leftoverHeights: heights, automaticShape: true)
+    }
+
     /// Distributes n windows evenly over rows, from the front.
     public static func rowLayout(_ ids: [WindowID], rows: Int) -> Layout {
         precondition(rows >= 1)
         if rows == 1 {
-            return Layout(root: rowNode(ids))
+            return Layout(root: rowNode(ids), automaticShape: true)
         }
         let base = ids.count / rows
         let extra = ids.count % rows
@@ -287,9 +366,9 @@ public enum Planner {
             rowsNodes.append(rowNode(Array(ids[index..<(index + count)])))
             index += count
         }
-        if rowsNodes.count == 1 { return Layout(root: rowsNodes[0]) }
+        if rowsNodes.count == 1 { return Layout(root: rowsNodes[0], automaticShape: true) }
         let ratio = 1.0 / Double(rowsNodes.count)
-        return Layout(root: .split(.vertical, children: rowsNodes, ratios: Array(repeating: ratio, count: rowsNodes.count)))
+        return Layout(root: .split(.vertical, children: rowsNodes, ratios: Array(repeating: ratio, count: rowsNodes.count)), automaticShape: true)
     }
 
     private static func rowNode(_ ids: [WindowID]) -> LayoutNode {

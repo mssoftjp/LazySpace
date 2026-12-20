@@ -137,9 +137,14 @@ public struct Layout: Equatable, Codable {
     public var root: LayoutNode?
     /// Heights of leaves that did not fill their column, keeping short leaves that horizontal ratios cannot express for the next calculation.
     public var leftoverHeights: [WindowID: Double]
-    public init(root: LayoutNode?, leftoverHeights: [WindowID: Double] = [:]) {
+    /// LazySpace chose this structure (the first layout, or `max-columns` rows) and no structural edit has changed it since, so `max-columns`
+    /// may wrap it again when windows join or leave. Edits that keep the structure keep it; join, split, accordion, and moves clear it.
+    /// Saved only when true: a state file without it holds a custom layout.
+    public var automaticShape: Bool
+    public init(root: LayoutNode?, leftoverHeights: [WindowID: Double] = [:], automaticShape: Bool = false) {
         self.root = root
         self.leftoverHeights = leftoverHeights.filter { $0.value > 0 }
+        self.automaticShape = automaticShape
     }
     public var windowIDs: [WindowID] { root?.windowIDs ?? [] }
 
@@ -147,7 +152,7 @@ public struct Layout: Equatable, Codable {
         root?.containsAccordion(around: id) ?? false
     }
 
-    private enum CodingKeys: String, CodingKey { case root, leftoverHeights }
+    private enum CodingKeys: String, CodingKey { case root, leftoverHeights, automaticShape }
 
     private struct HeightEntry: Codable {
         var id: WindowID
@@ -161,6 +166,7 @@ public struct Layout: Equatable, Codable {
         // Saved state with duplicate IDs does not crash; the first value wins.
         leftoverHeights = Dictionary(entries.map { ($0.id, $0.height) }, uniquingKeysWith: { first, _ in first })
             .filter { $0.value.isFinite && $0.value > 0 }
+        automaticShape = try c.decodeIfPresent(Bool.self, forKey: .automaticShape) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -169,10 +175,38 @@ public struct Layout: Equatable, Codable {
         if !leftoverHeights.isEmpty {
             try c.encode(leftoverHeights.map { HeightEntry(id: $0.key, height: $0.value) }.sorted { $0.id < $1.id }, forKey: .leftoverHeights)
         }
+        if automaticShape { try c.encode(true, forKey: .automaticShape) }
+    }
+
+    /// The same layout with the mark set or cleared.
+    public func marked(automaticShape: Bool) -> Layout {
+        var copy = self
+        copy.automaticShape = automaticShape
+        return copy
+    }
+
+    /// The windows of each row, top to bottom, and the shares, when the layout is rows of windows: one window, one row of windows side by side,
+    /// or a column of such rows. nil for anything else (a nested column, an accordion).
+    public var gridRows: (rows: [[WindowID]], rowRatios: [[Double]], columnRatios: [Double])? {
+        func row(_ node: LayoutNode) -> ([WindowID], [Double])? {
+            switch node {
+            case .leaf(let id): return ([id], [1])
+            case .split(.horizontal, let children, let ratios):
+                let ids = children.compactMap { child -> WindowID? in if case .leaf(let id) = child { return id } else { return nil } }
+                return ids.count == children.count ? (ids, ratios) : nil
+            default: return nil
+            }
+        }
+        guard let root else { return nil }
+        if let single = row(root) { return ([single.0], [single.1], [1]) }
+        guard case .split(.vertical, let children, let ratios) = root else { return nil }
+        let rows = children.compactMap(row)
+        guard rows.count == children.count else { return nil }
+        return (rows.map(\.0), rows.map(\.1), ratios)
     }
 
     public func replacingRoot(_ newRoot: LayoutNode?) -> Layout {
-        Layout(root: newRoot, leftoverHeights: leftoverHeights)
+        Layout(root: newRoot, leftoverHeights: leftoverHeights, automaticShape: automaticShape)
     }
 
     /// Replaces a leaf's ID; used when a tab switch swaps windows in the same frame.
@@ -187,13 +221,13 @@ public struct Layout: Equatable, Codable {
         }
         var heights = leftoverHeights
         if let height = heights.removeValue(forKey: id) { heights[newID] = height }
-        return Layout(root: go(root), leftoverHeights: heights)
+        return Layout(root: go(root), leftoverHeights: heights, automaticShape: automaticShape)
     }
 
     /// Collapses single-child splits and merges nested splits of the parent's direction in place.
     /// Ratios are multiplied by the parent's share, so frames do not change; remaining nested splits run opposite to their parent.
     public func normalized() -> Layout {
-        Layout(root: root.map(Layout.flattenSameAxis), leftoverHeights: leftoverHeights)
+        Layout(root: root.map(Layout.flattenSameAxis), leftoverHeights: leftoverHeights, automaticShape: automaticShape)
     }
 
     private static func flattenSameAxis(_ node: LayoutNode) -> LayoutNode {
@@ -227,12 +261,12 @@ public struct Layout: Equatable, Codable {
         let promoted = root.map { Layout.guestsPromoted(byPruning: $0, gone: gone) } ?? []
         var heights = leftoverHeights
         for id in gone.union(promoted) where !keepHeights.contains(id) { heights[id] = nil }
-        let layout = Layout(root: root.flatMap { Layout.prune($0, gone: gone) }, leftoverHeights: heights).normalized()
+        let layout = Layout(root: root.flatMap { Layout.prune($0, gone: gone) }, leftoverHeights: heights, automaticShape: automaticShape).normalized()
         // A single remaining window does not inherit the column's short height. Heights of removed windows are kept for restoring.
         if layout.windowIDs.count <= 1 {
             var kept = layout.leftoverHeights
             for id in layout.windowIDs { kept[id] = nil }
-            return Layout(root: layout.root, leftoverHeights: kept)
+            return Layout(root: layout.root, leftoverHeights: kept, automaticShape: automaticShape)
         }
         return layout
     }
@@ -284,6 +318,14 @@ public struct Layout: Equatable, Codable {
         return replacingRoot(Layout.insert(id, into: root)).normalized()
     }
 
+    /// Adds a new window right after the last window in the order (rows `max-columns` wraps again afterward end with it), not to the row with
+    /// the fewest leaves.
+    public func appending(_ id: WindowID) -> Layout {
+        if windowIDs.contains(id) { return self }
+        guard let last = windowIDs.last else { return inserting(id) }
+        return inserting(id, beside: last, after: true)
+    }
+
     /// Stacks into the unused space below the given leaf, with ratios of its current height to the space. Other leaves' frames stay.
     public func inserting(_ id: WindowID, stackingBelow target: WindowID, hostHeight: Double, unusedHeight: Double) -> Layout {
         if windowIDs.contains(id) { return self }
@@ -323,20 +365,41 @@ public struct Layout: Equatable, Codable {
     /// otherwise puts it back into the current tree, outside the group it was beside.
     /// Windows that left the same home together come back as that home when the rest of the layout still matches it;
     /// otherwise they return one at a time (a stack of three cannot be rebuilt from its parts one by one).
-    public func returning(_ ids: [WindowID], home: Layout) -> Layout {
+    /// `inOrder` (rows `max-columns` wraps again afterward) puts each window back by its place in the order instead of beside its old split.
+    /// `grid` (`max-columns` is set) takes `home` back whole only with the same intent (`sameIntent(as:)`).
+    public func returning(_ ids: [WindowID], home: Layout, inOrder: Bool = false, grid: Bool = false) -> Layout {
         let set = Set(ids)
-        if set.isSubset(of: Set(home.windowIDs)), Layout.sameShape(root, home.removing(set, keepHeights: set).root) { return home.normalized() }
-        return ids.reduce(self) { $0.returning($1, home: home) }
+        if set.isSubset(of: Set(home.windowIDs)), !grid || sameIntent(as: home), Layout.sameShape(root, home.removing(set, keepHeights: set).root) {
+            return home.normalized()
+        }
+        return ids.reduce(self) { $0.returning($1, home: home, inOrder: inOrder, grid: grid) }
     }
 
-    public func returning(_ id: WindowID, home: Layout) -> Layout {
+    public func returning(_ id: WindowID, home: Layout, inOrder: Bool = false, grid: Bool = false) -> Layout {
         guard home.windowIDs.contains(id) else { return inserting(id) }
-        if Layout.sameShape(root, home.removing([id], keepHeights: [id]).root) { return home.normalized() }
-        var next = home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
+        if !grid || sameIntent(as: home), Layout.sameShape(root, home.removing([id], keepHeights: [id]).root) { return home.normalized() }
+        var next = inOrder ? inserting(id, followingOrderOf: home) : home.returnAnchor(for: id).map { inserting(id, at: $0) } ?? inserting(id)
         if next.leftoverHeights[id] == nil, let height = home.leftoverHeights[id], height > 0 {
             next.leftoverHeights[id] = height
         }
         return next.normalized()
+    }
+
+    /// Whether `home` can be taken back whole: LazySpace made both structures or neither (`automaticShape`). When that changed since (an
+    /// explicit arrangement rebuilt the grid, an edit replaced it), the current layout is kept and `home` only tells where the window returns.
+    /// An emptied layout has nothing to tell.
+    private func sameIntent(as home: Layout) -> Bool { root == nil || home.automaticShape == automaticShape }
+
+    /// Inserts a window right after the nearest window before it in `home`'s order that is still here, else right before the nearest one after it,
+    /// else at the end. Rows wrapped again afterward then hold it where it was in the order, whatever splits it left.
+    public func inserting(_ id: WindowID, followingOrderOf home: Layout) -> Layout {
+        if windowIDs.contains(id) { return self }
+        let order = home.windowIDs
+        guard let index = order.firstIndex(of: id) else { return inserting(id) }
+        let present = Set(windowIDs)
+        if let before = order[..<index].last(where: present.contains) { return inserting(id, beside: before, after: true) }
+        if let after = order[(index + 1)...].first(where: present.contains) { return inserting(id, beside: after, after: false) }
+        return inserting(id)
     }
 
     /// Inserts a new window where the floated window would return; appended if its neighbors are gone.
@@ -469,7 +532,8 @@ public struct Layout: Equatable, Codable {
                 heights[id] = nil
             }
         }
-        return Layout(root: root.map { Layout.pack($0, shape: shape.root, rects: rects, limits: limits, tolerance: tolerance) }, leftoverHeights: heights)
+        return Layout(root: root.map { Layout.pack($0, shape: shape.root, rects: rects, limits: limits, tolerance: tolerance) }, leftoverHeights: heights,
+                      automaticShape: automaticShape)
     }
 
     /// Where a share edit of `id` starts, and whether the splits it moves tile by their ratios. The split it moves along each of `axes` is the nearest
@@ -506,7 +570,7 @@ public struct Layout: Equatable, Codable {
                   limits == nil ? !reading.given : reading.held else { return same }
             return .split(axis, children: inner, ratios: reading.tiles)
         }
-        return (Layout(root: show(root, shape: shape.root, at: []), leftoverHeights: leftoverHeights), tiled)
+        return (Layout(root: show(root, shape: shape.root, at: []), leftoverHeights: leftoverHeights, automaticShape: automaticShape), tiled)
     }
 
     /// Windows inside an accordion. Remembering accordion overlap as free height would make the next calculation shrink the strips further.
@@ -624,7 +688,7 @@ public struct Layout: Equatable, Codable {
             }
         }
         dropVertical(nextRoot)
-        return Layout(root: nextRoot, leftoverHeights: heights).normalized()
+        return Layout(root: nextRoot, leftoverHeights: heights, automaticShape: automaticShape).normalized()
     }
 
     /// Axis of id's parent split; nil for a root leaf.
