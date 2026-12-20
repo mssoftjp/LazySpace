@@ -31,6 +31,8 @@ final class OtherSpaceWindowSystem: WindowSystem {
     private let inputCount: UInt64
     /// The display's work area at acceptance. A change (resolution, arrangement, Dock) stops observation and writes.
     private let workArea: CGRect?
+    /// One instance per arrangement, on the operations queue. A transient refusal ends this attempt.
+    private var writeStopped = false
 
     init(base: CoordinatorWindowSystem, control: OperationControl, space: UInt64, mode: Mode, windows: Set<WindowID>, now: Date = Date()) {
         self.base = base
@@ -46,7 +48,7 @@ final class OtherSpaceWindowSystem: WindowSystem {
 
     /// The Space is not the current Space, is still hidden (or still shown on the same display), its display's work area is unchanged, and the budget remains.
     func stillValid() -> Bool {
-        guard Date() < deadline, let active = base.currentSpaceID(), active != space, let display = base.spaceDisplay(space),
+        guard !writeStopped, Date() < deadline, let active = base.currentSpaceID(), active != space, let display = base.spaceDisplay(space),
               display.workArea == workArea else { return false }
         switch mode {
         case .hidden: return !display.shown
@@ -106,7 +108,13 @@ final class OtherSpaceWindowSystem: WindowSystem {
     func writeFrame(_ id: WindowID, frame: CGRect, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult {
         guard windows.contains(id) else { return .rejected(Self.refusal) }
         let limit = min(deadline, Date().addingTimeInterval(min(timeout, Self.writeTimeout)))
-        return base.writeFrame(inSpace: id, space: space, frame: frame, deadline: limit) { [self] in shouldContinue() && mayWrite(id) && shouldContinue() }
+        return base.writeFrame(inSpace: id, space: space, frame: frame, deadline: limit) { [self] in
+            guard shouldContinue(), mayWrite(id), shouldContinue() else {
+                writeStopped = true
+                return false
+            }
+            return true
+        }
     }
 
     func writeFrame(_ id: WindowID, frame: CGRect, currentFrame: CGRect, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult {

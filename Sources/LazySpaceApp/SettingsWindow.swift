@@ -129,6 +129,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var permissionPoll: Timer?
     var isPollingNotificationPermission: Bool { permissionPoll != nil }
     /// Nil when this copy cannot send notifications (no bundle, tests); the checkbox still saves the choice.
+    /// Opens the introduction (Settings › About › Show Introduction…).
+    var showIntroduction: (() -> Void)?
+
     var attention: AttentionNotifier? {
         didSet {
             attention?.onPermissionChange = { [weak self] in self?.renderNotifications() }
@@ -926,6 +929,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             label.isSelectable = true
         }
         let link = LinkButton(title: AboutCopy.repositoryTitle, target: self, action: #selector(openRepository))
+        let introduction = NSButton(title: L(.settingsWindowShowIntroduction), target: self, action: #selector(showIntroductionClicked))
+        introduction.bezelStyle = .rounded
         updateButton.bezelStyle = .rounded
         updateButton.target = self
         updateButton.action = #selector(updateClicked)
@@ -935,7 +940,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         updates.detachesHiddenViews = true
         updateSection = updates
         let details = vstack([aboutVersion, aboutCopyright], spacing: 2)
-        let column = vstack([icon, name, details, link, updates], spacing: 12)
+        let column = vstack([icon, name, details, link, introduction, updates], spacing: 12)
         column.setCustomSpacing(4, after: name)
         column.detachesHiddenViews = true
         // Centered, like a Mac About window.
@@ -3367,6 +3372,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     @objc private func openFile() { NSWorkspace.shared.open(coordinator.configURL) }
+    @objc private func showIntroductionClicked() { showIntroduction?() }
     @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([coordinator.configURL]) }
     @objc private func showCLIHelp() { CLIHelp.present() }
 

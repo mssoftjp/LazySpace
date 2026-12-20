@@ -439,7 +439,7 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
                 spaceObservationAvailable: snapshot.spaceObservationAvailable)
             let waitingApplies = snapshotContext == live.context
             applyList(Self.presentation(inspection, waiting: live.waiting, waitingApplies: waitingApplies, name: AppNames.localized))
-            if !live.firstLaunchDone, snapshot.trusted, snapshot.spaceObservationAvailable, snapshot.spaceID != nil {
+            if !live.firstLaunchDone, snapshot.trusted, snapshot.windowListAvailable, snapshot.spaceObservationAvailable, snapshot.spaceID != nil {
                 markReady()
             }
         case .rerequest:

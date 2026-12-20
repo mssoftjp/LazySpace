@@ -36,6 +36,77 @@ final class GridCoordinatorTests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
+    func testShownSpaceDoesNotResumeAfterOneMembershipFailure() {
+        system.hiddenSpaces = true
+        system.shownSpaces = [8]
+        system.spaceOf = [a: 8, b: 8]
+        let control = OperationControl()
+        let other = OtherSpaceWindowSystem(base: system, control: control, space: 8, mode: .shown(display: "D1"), windows: [a, b])
+        system.onHiddenWriteBetweenSetters = { [unowned self] id in
+            system.onHiddenWriteBetweenSetters = nil
+            system.spacesSequence[id] = [[8], []]
+        }
+        let op = ArrangeOperation(system: other, control: control, knowledge: ConstraintKnowledge(), limits: OperationLimits(settleDelay: 0))
+        XCTAssertEqual(op.run().outcome, .interrupted)
+        XCTAssertEqual(system.hiddenWrites.count, 1)
+    }
+
+    func testManualArrangementRemembersHiddenWindowsOmittedByAccessibility() throws {
+        let home = try XCTUnwrap(coordinator.state.layouts["7"])
+        let w = try freshGrid(2, saved: home)
+        coordinator.setCurrentSpaceAutoPaused(true)
+        system.hiddenPIDs = [1, 2]
+        system.hiddenFromCensus = Set(w)
+        system.omittedFromAX = Set(w)
+        coordinator.arrange(source: "menu")
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.windowIDs, [])
+        system.hiddenPIDs = []
+        system.hiddenFromCensus = []
+        system.omittedFromAX = []
+        coordinator.setCurrentSpaceAutoPaused(false)
+        _ = coordinator.integrateForeground(w, beside: nil)
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"], home)
+    }
+
+    func testManualArrangementRemembersAllHiddenWindows() throws {
+        let home = try XCTUnwrap(coordinator.state.layouts["7"])
+        let w = try freshGrid(2, saved: home)
+        coordinator.setCurrentSpaceAutoPaused(true)
+        system.kind = .hiddenApp
+        coordinator.arrange(source: "menu")
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.windowIDs, [])
+        system.kind = .standard
+        coordinator.setCurrentSpaceAutoPaused(false)
+        _ = coordinator.integrateForeground(w, beside: nil)
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"], home)
+    }
+
+    func testMenuArrangementReturnsToMain() throws {
+        _ = try freshGrid(2, config: "[mode.review]\nreturn-to-main = true\n[mode.review.keys]\nmode-main = \"esc\"\n")
+        _ = coordinator.setMode("review", source: "test")
+        XCTAssertEqual(coordinator.mode, "review")
+        let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
+        _ = delegate.perform(NSSelectorFromString("arrangeAction"))
+        drain()
+        XCTAssertEqual(coordinator.mode, Config.mainModeName)
+    }
+
+    func testBatchWithFocusUsesScreenOrder() throws {
+        let w = try freshGrid(2)
+        let c = WindowID(3), d = WindowID(4)
+        system.frames[c] = CGRect(x: 800, y: 20, width: 400, height: 300)
+        system.frames[d] = CGRect(x: 10, y: 20, width: 400, height: 300)
+        system.pids[c] = 3
+        system.pids[d] = 4
+        _ = coordinator.integrateForeground([c, d], beside: w[0])
+        drain()
+        XCTAssertEqual(coordinator.state.layouts["7"]?.gridRows?.rows, [w, [d, c]])
+    }
+
     func testEachKindOfArrangementHasItsRule() {
         XCTAssertEqual(Coordinator.shapeRule(kind: "arrange"), .rebuild)
         for kind in ["auto-integrate", "auto-refit", "auto-start", "auto-reconcile", "auto-refit-hidden", "integrate-waiting", EditCommand.toggleFloat.kind] {

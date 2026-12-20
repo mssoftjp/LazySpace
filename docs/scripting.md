@@ -95,6 +95,8 @@ A few commands have their own conditions:
 
 ### Why a window is excluded
 
+If macOS fails to return the window list, `list-windows` exits with 1. Its JSON reports `internal-error` and keeps `inspection.snapshot.windowListAvailable` set to `false`. An empty Space still exits with 0.
+
 In `list-windows --json`, `excluded[].reason` is text for people. The structure says why: LazySpace checks `window.membership` first, then `window.kind`.
 
 - `membership`: `current` (this Space), `other` (another Space), `otherDisplay` (a display without the menu bar, while displays share one Space), `allSpaces` (shown on every Space), or `unknown` (the Space cannot be determined).

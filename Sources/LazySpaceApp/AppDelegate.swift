@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Before Settings can open, so it shows the update section from the start.
         updates = makeUpdates?()
         // Windows never move at launch. Without permission, Settings > General asks for it; the system dialog appears only once.
-        // With permission, show the window list if setup is needed or on first launch.
+        // With permission, the introduction or the window list may open (`LaunchWindow`).
         let s = coordinator.status()
         if !s.trusted {
             if !UserDefaults.standard.bool(forKey: Self.accessPromptedKey) {
@@ -177,17 +177,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 AXTrust.requestPrompt()
             }
             showSettings(pane: .general)
-            if showReadyAtLaunch { showReady() }
-        } else if showReadyAtLaunch || !s.manualAvailable || !coordinator.state.firstLaunchDone {
-            showReady()
+        }
+        open(launchWindow(s, readyRequested: showReadyAtLaunch))
+    }
+
+    private func launchWindow(_ s: AppStatus, readyRequested: Bool) -> LaunchWindow {
+        LaunchWindow.decide(trusted: s.trusted, manualAvailable: s.manualAvailable, autoAvailable: s.autoAvailable,
+                            firstLaunchDone: coordinator.state.firstLaunchDone,
+                            introductionSeen: IntroductionRecord.seen(in: .standard), readyRequested: readyRequested)
+    }
+
+    private func open(_ window: LaunchWindow) {
+        switch window {
+        case .none: break
+        case .windowList: showReady()
+        case .introduction: showIntroduction(atLaunch: true)
         }
     }
 
+    private var introduction: IntroductionWindowController?
+
+    /// Keep one introduction window, whether opened at launch or from Settings.
+    private func showIntroduction(atLaunch: Bool) {
+        if let introduction {
+            if atLaunch { introduction.adoptForLaunch() }
+        } else {
+            introduction = IntroductionRecord.window(
+                config: coordinator.config, monitorsModifiers: coordinator.system.inputMode == .mouseAndKeyboard, preferences: .standard,
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                atLaunch: atLaunch, markFirstLaunchDone: { [weak self] in self?.coordinator.markFirstLaunchDone() },
+                onClose: { [weak self] in self?.introduction = nil })
+        }
+        introduction?.showWindow(nil)
+        introduction?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     /// Actions from shortcuts and the menu. After one command in a mode, returns to main (as configured).
-    private func perform(_ action: HotkeyBinding.Action, source: String, pressedAt: Date = Date()) {
+    private func perform(_ action: HotkeyBinding.Action, source: String, pressedAt: Date = Date(), menuTarget: MenuWindowTarget? = nil) {
         hideCheatsheet()
         switch action {
-        case .edit(let command): runEdit(command, source: source, pressedAt: pressedAt)
+        case .edit(let command): runEdit(command, source: source, pressedAt: pressedAt, menuTarget: menuTarget)
         case .arrange: coordinator.markFirstLaunchDone(); coordinator.arrange(source: source, pressedAt: pressedAt)
         case .integrate:
             if coordinator.requestIntegrate(source: source, pressedAt: pressedAt) == .nothingWaiting { return }
@@ -198,6 +228,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if case .refused(let why) = coordinator.setMode(name, source: source) { coordinator.noteRefusal(why) }
             return
         }
+        finishCommand()
+    }
+
+    private func finishCommand() {
         if coordinator.shouldReturnToMainAfterCommand { coordinator.setMode(Config.mainModeName, source: "auto-return") }
     }
 
@@ -506,7 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return modeItem
     }
 
-    @objc private func arrangeAction() { coordinator.markFirstLaunchDone(); coordinator.arrange(source: "menu") }
+    @objc private func arrangeAction() { perform(.arrange, source: "menu") }
     @objc private func integrateAction() { perform(.integrate, source: "menu") }
     @objc private func spaceOverviewAction(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? EditCommandBox else { return }
@@ -518,14 +552,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 coordinator.noteRefusal(L(.appDelegateCommandRefused(command.label, why)))
                 return
             }
-            runEdit(command, source: "menu", menuTarget: target)
+            perform(.edit(command), source: "menu", menuTarget: target)
         } else {
-            runEdit(box.command, source: "menu")
+            perform(.edit(box.command), source: "menu")
         }
     }
     @objc private func editAction(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? EditCommandBox else { return }
-        runEdit(box.command, source: "menu", menuTarget: box.menuTarget)
+        perform(.edit(box.command), source: "menu", menuTarget: box.menuTarget)
     }
 
     /// Shows the user the acceptance result of an edit (refusals appear in the window list's progress area and the menu's latest row).
@@ -536,9 +570,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .refused(let why, _): coordinator.noteRefusal(L(.appDelegateCommandRefused(command.label, why)))
         }
     }
-    @objc private func pauseAction() { coordinator.pause() }
+    @objc private func pauseAction() { coordinator.pause(); finishCommand() }
     @objc private func spacePauseAction() { coordinator.setCurrentSpaceAutoPaused(!coordinator.currentSpaceAutoPaused) }
-    @objc private func resumeAction() { coordinator.resume() }
+    @objc private func resumeAction() { coordinator.resume(); finishCommand() }
     @objc private func modeAction(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         if case .refused(let why) = coordinator.setMode(name, source: "menu") { coordinator.noteRefusal(why) }
@@ -561,8 +595,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func trustChanged(_ trusted: Bool) {
         settings?.refreshAccess()
-        // On first launch, show the window list as soon as permission is granted.
-        if trusted, !coordinator.state.firstLaunchDone { showReady() }
+        // On first launch, decide again as soon as permission is granted.
+        if trusted, !coordinator.state.firstLaunchDone { open(launchWindow(coordinator.status(), readyRequested: false)) }
     }
 
     private func showSettings(pane: SettingsPane?) {
@@ -570,6 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings = SettingsWindowController()
             settings?.updates = updates
             settings?.attention = attention
+            settings?.showIntroduction = { [weak self] in self?.showIntroduction(atLaunch: false) }
             // While recording a key, unregister global shortcuts so the pressed key does not run an action.
             settings?.onRecording = { [weak self] recording in
                 guard let self else { return }

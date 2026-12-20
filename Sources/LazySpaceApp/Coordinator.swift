@@ -1628,7 +1628,19 @@ final class Coordinator {
                     DispatchQueue.main.async { self.onChange?() }
                 }
             }
-            // The window list is read outside the lock; only failed automatic integrations use it, to count retries at the same frame.
+            // Some hidden apps omit their windows from Accessibility. Confirm their owners outside the commit lock.
+            var away = Set(result.excluded.compactMap { item in
+                item.window.kind == .hiddenApp || item.window.kind == .minimized ? item.window.id : nil
+            })
+            if kind == "arrange", result.outcome == .complete, let prior, let layout = op.resultingLayout {
+                let missing = Set(prior.windowIDs).subtracting(layout.windowIDs).subtracting(result.excluded.map { $0.window.id })
+                if !missing.isEmpty, let records = system.windowRecords(missing) {
+                    for (id, record) in records where !record.onScreen && system.appHidden(pid: record.pid) == true {
+                        away.insert(id)
+                    }
+                }
+            }
+            // Failed automatic integrations use the window list to count retries at the same frame.
             // An unread list gives no frames: nothing is recorded (a failure or backoff counted at a stale frame would spend the window's tries), and
             // the 50 ms follow-up tick is skipped and an earlier tick already booked is put back, so each retry waits for a regular tick that reads the list.
             var failedIntegrateBounds: [WindowID: CGRect]?
@@ -1682,6 +1694,10 @@ final class Coordinator {
                 }
                 // The Space is arranged: a wait for an app that did not answer is over (operations queue).
                 unansweredFits[key] = nil
+                // A manual arrangement can remove hidden or minimized windows before an automatic tick sees them leave.
+                if !away.isEmpty, let before = state.layouts[key] {
+                    rememberDeparturesLocked(before.windowIDs.filter { away.contains($0) && !layout.windowIDs.contains($0) }, spaceKey: key)
+                }
                 // A reclaim leaves out windows whose app did not answer (they stay where they are): remembered like departures, they return to their place.
                 if !result.unobservedApps.isEmpty, let before = state.layouts[key] {
                     let left = before.windowIDs.filter { !layout.windowIDs.contains($0) }
@@ -1920,8 +1936,8 @@ final class Coordinator {
         // An automatic grid, or an emptied layout, takes them by one rule in the arrangement, which knows which windows it tiles and what fits
         // (`GridJoin`): returning windows by their homes first, then new ones at the end of an automatic grid's order whatever the placement,
         // or into a custom layout beside the focused window, or with `end` at its true end.
-        let back = Set(returns.flatMap(\.ids))
-        let gridJoin = grid ? GridJoin(returns: returns, added: ids.sorted().filter { !back.contains($0) }, anchor: beside ? anchor : nil, atEnd: !beside) : nil
+        // Let the inspection order new windows by their frames, just as it does without a focused anchor.
+        let gridJoin = grid ? GridJoin(returns: returns, anchor: beside ? anchor : nil, atEnd: !beside) : nil
         let transform: ArrangeOperation.Transform = { [weak self] current, rects, shape in
             guard let self else { return nil }
             self.lock.lock()
@@ -4934,7 +4950,7 @@ final class Coordinator {
                 return list[0] != record.space
             }
             let reason = L(.coordinatorMovedToAnotherSpace)
-            // A window back on a Space it left within the departure memory returns to its place in an automatic grid there.
+            // A window back on a Space it left within the departure memory returns to its place in the layout there.
             lock.lock()
             let returns = config.plannerOptions.maxColumns != nil ? returnsLocked([id], spaceKey: key) : []
             let atEnd = config.newWindowPlacement == .end

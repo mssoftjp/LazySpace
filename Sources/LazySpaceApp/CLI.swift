@@ -423,7 +423,12 @@ enum CLI {
                     return lost(unavailable, requestID: nil, operationID: id, exit: 2)
                 }
                 if let refused = unsupported(next) { return refused }
-                if next.inspection != nil { return present(next, exit: 0) }
+                if let inspection = next.inspection {
+                    if invocation.view == "windows", inspection.snapshot.trusted, !inspection.snapshot.windowListAvailable {
+                        return present(ControlPort.Response(ok: false, message: L(.windowListReadFailed), inspection: inspection, code: .internalError))
+                    }
+                    return present(next)
+                }
             }
             return lost("Window inspection did not finish before the timeout.", requestID: nil, operationID: id, exit: 1)
         }
@@ -720,6 +725,7 @@ enum CLI {
     }
 
     static func windowsText(_ ins: Inspection, name: (String) -> String = AppNames.localized) -> String {
+        if ins.snapshot.trusted, !ins.snapshot.windowListAvailable { return L(.windowListReadFailed) }
         var lines: [String] = []
         func row(_ id: String, _ app: String, _ size: String, _ note: String) {
             lines.append(padded(id, to: 8) + padded(app, to: 28) + padded(size, to: 22) + note)

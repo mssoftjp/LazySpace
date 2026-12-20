@@ -17,6 +17,77 @@ final class ArrangeOperationTests: XCTestCase {
         ArrangeOperation(system: system, control: control, knowledge: knowledge, limits: limits, sleep: { _ in })
     }
 
+    func testAStopBetweenSettersSurvivesTheNextCheck() {
+        let s = FakeSystem(windows: [window(1), window(2, x: 700)])
+        let op = makeOp(s)
+        var denyOnce = false
+        s.betweenSetters = { _, id in if id == WindowID(1) { denyOnce = true } }
+        op.extraGate = {
+            defer { denyOnce = false }
+            return !denyOnce
+        }
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .interrupted)
+        XCTAssertEqual(result.stopReason, .cancelled)
+        XCTAssertTrue(s.writes.isEmpty)
+        XCTAssertEqual(s.suppliedFrames.count, 1)
+    }
+
+    func testARecoveredSpaceDoesNotResumeAnInterruptedWrite() {
+        let s = FakeSystem(windows: [window(1)])
+        s.maximums[WindowID(1)] = CGSize(width: 400, height: 1800)
+        s.onWrite = { system, count in if count == 1 { system.space = nil } }
+        s.onRead = { system, _ in if !system.writes.isEmpty { system.space = 7 } }
+        let result = makeOp(s).run()
+        XCTAssertEqual(result.outcome, .interrupted)
+        XCTAssertEqual(s.writes.count, 1)
+        XCTAssertTrue(knowledge.maximums(for: [WindowID(1)], workArea: s.snap.workArea).isEmpty)
+    }
+
+    func testLastHiddenWindowLeavesTheLayout() {
+        let s = FakeSystem(windows: [window(1, kind: .hiddenApp)])
+        let prior = Planner.rowLayout([WindowID(1)], rows: 1)
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, priorLayout: prior, sleep: { _ in })
+        XCTAssertEqual(op.run().outcome, .complete)
+        XCTAssertEqual(op.resultingLayout?.windowIDs, [])
+    }
+
+    func testGrowingWithAMaximumAndALeftoverHeightCannotShrinkTheWindow() {
+        let area = CGRect(x: 0, y: 0, width: 900, height: 1600)
+        let s = FakeSystem(windows: [window(1), window(2), window(3)], area: area)
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3)
+        func frame(_ y: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: 0, y: y, width: 900, height: height) }
+        s.frames = [a: frame(0, 400), b: frame(400, 600), c: frame(1000, 600)]
+        s.maximums[a] = CGSize(width: 900, height: 400)
+        s.minimums[b] = CGSize(width: 100, height: 400)
+        knowledge.recordPullback(id: a, requested: frame(0, 640), actual: frame(0, 400), spaceID: 7, workArea: area, tolerance: 1)
+        knowledge.recordPushback(id: b, requested: frame(400, 240), actual: frame(400, 400), spaceID: 7, workArea: area, tolerance: 1)
+        let layout = Layout(root: .split(.vertical, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: [0.4, 0.15, 0.45]), leftoverHeights: [c: 600])
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), priorLayout: layout,
+                                  kind: "edit:resize", transform: { current, _, _ in LayoutEdit.resize(b, axis: .vertical, by: 0.05, in: current) },
+                                  shareEdit: (b, [.vertical]), sleep: { _ in })
+        XCTAssertEqual(op.run().outcome, .complete)
+        XCTAssertEqual(s.frames[b]?.height, 680)
+    }
+
+    func testResizeStartsAtVisibleSharesWithBothMinimumAndMaximum() {
+        let area = CGRect(x: 0, y: 0, width: 1600, height: 900)
+        let s = FakeSystem(windows: [window(1), window(2), window(3)], area: area)
+        let a = WindowID(1), b = WindowID(2), c = WindowID(3)
+        func frame(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: 900) }
+        s.frames = [a: frame(0, 400), b: frame(400, 400), c: frame(800, 800)]
+        s.maximums[a] = CGSize(width: 400, height: 900)
+        s.minimums[b] = CGSize(width: 400, height: 100)
+        knowledge.recordPullback(id: a, requested: frame(0, 640), actual: frame(0, 400), spaceID: 7, workArea: area, tolerance: 1)
+        knowledge.recordPushback(id: b, requested: frame(400, 240), actual: frame(400, 400), spaceID: 7, workArea: area, tolerance: 1)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: [0.4, 0.15, 0.45]))
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge, limits: OperationLimits(settleDelay: 0), priorLayout: layout,
+                                  kind: "edit:resize", transform: { current, _, _ in LayoutEdit.resize(b, axis: .horizontal, by: 0.05, in: current) },
+                                  shareEdit: (b, [.horizontal]), sleep: { _ in })
+        XCTAssertEqual(op.run().outcome, .complete)
+        XCTAssertEqual(s.frames[b]?.width, 480)
+    }
+
     func testWindowTitleIsNotWrittenIntoLogs() throws {
         var window = ObservedWindow(id: WindowID(1), pid: 1, app: "com.example", frame: CGRect(x: 0, y: 0, width: 10, height: 10), membership: .current, kind: .standard, detail: "role", title: "秘密のタイトル")
         window.title = "秘密のタイトル"

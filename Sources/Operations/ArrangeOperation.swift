@@ -449,10 +449,10 @@ public final class ArrangeOperation {
         }
         guard !inspection.targets.isEmpty else {
             // Even with no tiles, region changes are committed (operations that only place strip dialogs or only remove the strip),
-            // and saved windows missing from a complete observation are removed (closed, or confirmed minimized or on another Space).
+            // and saved windows missing from a complete observation are removed (closed, or confirmed minimized, hidden or on another Space).
             // When the full window list could not be read, invisible windows are not treated as closed (an emptied layout is not committed).
             let prior = priorLayout ?? Layout(root: nil)
-            let seen = Set(snapshot.windows.filter { $0.kind != .minimized && $0.membership != .other }.map(\.id))
+            let seen = Set(snapshot.windows.filter { $0.kind != .minimized && $0.kind != .hiddenApp && $0.membership != .other }.map(\.id))
             let gone = Set(prior.windowIDs).subtracting(seen)
             // A reclaim commits even when no window answered (the caller remembers the apps' windows to return).
             let reclaiming = unanswered == .reclaim && !snapshot.unobservedApps.isEmpty
@@ -552,7 +552,10 @@ public final class ArrangeOperation {
                     _ = gridColumns(layout.windowIDs, area: snapshot.workArea, constraints: constraints, maximums: initialMaximums(ids, workArea: snapshot.workArea))
                 }
             } else if transform == nil {
-                // With an edit (transform), how new windows are inserted is also up to the edit.
+                // A shown display has no foreground edit to put a returning window back in its custom split.
+                if options.maxColumns != nil, shapeRule == .follow, let gridJoin {
+                    layout = gridJoin.restoring(into: layout, eligible: Set(ids), room: nil).layout
+                }
                 let existing = inspection.targets.filter { layout.windowIDs.contains($0.id) }
                 var frames = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0.frame) })
                 if options.limitWindowWidth, existing.count < ids.count,
@@ -622,17 +625,19 @@ public final class ArrangeOperation {
             var baseRects: [WindowID: CGRect] = [:]
             var allocatedRects: [WindowID: CGRect] = [:]
             var baseShape = baseLayout
-            if case .fits(let p) = Planner.fit(baseLayout, in: snapshot.workArea, constraints: constraints, options: options, maximums: initialMaximums(ids, workArea: snapshot.workArea), focused: focused) {
+            let editMaximums = initialMaximums(ids, workArea: snapshot.workArea)
+            if case .fits(let p) = Planner.fit(baseLayout, in: snapshot.workArea, constraints: constraints, options: options, maximums: editMaximums, focused: focused) {
                 baseRects = p.rects
                 allocatedRects = p.allocatedRects
                 baseShape = p.shape
                 if options.limitWindowWidth, shareEdit?.axes == [.horizontal] { widthEditStart = p }
             }
-            // A share edit moves a boundary from where it is shown: where a window is held at its minimum, the saved ratios are the intent, not the tiles.
+            // A share edit moves a boundary from where it is shown: a minimum or maximum can put the tiles away from the saved ratios.
             // Other edits (swap, move, join) carry the intent.
             var start = baseLayout
             if let shareEdit, !baseRects.isEmpty {
-                let edit = baseLayout.shareEditStart(editing: shareEdit.window, along: shareEdit.axes, rects: allocatedRects, shape: baseShape, limits: (constraints, options))
+                let edit = baseLayout.shareEditStart(editing: shareEdit.window, along: shareEdit.axes, rects: allocatedRects, shape: baseShape,
+                                                     limits: (constraints, options), maximums: editMaximums)
                 if edit.tiled { shareEditStart = (baseLayout, baseRects) }
                 start = edit.layout
             }
@@ -879,7 +884,9 @@ public final class ArrangeOperation {
                     builder.timing.keyToFirstWriteMs = now().timeIntervalSince(pressedAt) * 1000
                 }
                 let result = system.writeFrame(target.id, frame: request, currentFrame: currentFrame, timeout: limits.perAppTimeout) { [self] in
-                    mayWrite(target.id, snapshot: snapshot)
+                    // A transient failure between setters must stop the whole operation even if the next check succeeds.
+                    stop = stop ?? writeStopReason(target.id, snapshot: snapshot)
+                    return stop == nil
                 }
                 let wd = clock.now - w0
                 let writeMs = wd.milliseconds
@@ -907,6 +914,7 @@ public final class ArrangeOperation {
                     timedOut.insert(target.id)
                 }
                 builder.set(report)
+                if stop != nil { break applyLoop }
                 // Moved to another Space in the middle of the write: stop without writing the rest.
                 if movedToAnotherSpace(target.id) {
                     stop = .targetsChanged
@@ -919,6 +927,7 @@ public final class ArrangeOperation {
                 // A raise after writing frames passes the same stop check right before sending.
                 if let reason = gate(snapshot: snapshot) {
                     stop = reason
+                    break applyLoop
                 } else if let focused, plan.shape.containsAccordion(around: focused),
                    inspection.targets.contains(where: { $0.id == focused }) {
                     _ = system.raise(focused, timeout: limits.perAppTimeout, activateIf: { [self] in
@@ -933,7 +942,7 @@ public final class ArrangeOperation {
             }
 
             // After an interruption, records are read again; settled observations are not carried into another Space or input generation.
-            if gate(snapshot: snapshot) != nil { settledFrames.removeAll() }
+            if let reason = gate(snapshot: snapshot) { stop = reason; break applyLoop }
 
             // Read the actual positions and sizes back.
             progress?(L(.arrangeOperationCheckingActualSizes))
@@ -947,12 +956,12 @@ public final class ArrangeOperation {
                 guard report.status != .gone, report.status != .unapplied, let request = report.planned else { continue }
                 // Use the last measurement only right after the settle check; if reading other windows was slow, observe again.
                 let actualRead: FrameRead
-                if let settled = settledFrames[target.id], clock.now - settled.at <= .milliseconds(50),
-                   gate(snapshot: snapshot) == nil {
+                if let settled = settledFrames[target.id], clock.now - settled.at <= .milliseconds(50) {
                     actualRead = .frame(settled.frame)
                 } else {
                     actualRead = system.readFrame(target.id)
                 }
+                if let reason = gate(snapshot: snapshot) { stop = reason; break applyLoop }
                 switch actualRead {
                 case .gone:
                     report.status = .gone
@@ -964,9 +973,7 @@ public final class ArrangeOperation {
                     mismatched.append(target.id)
                 case .frame(let actual):
                     report.after = actual
-                    // Sizes read after input, pause, cancellation, or a Space change may be the user's doing: kept in the result, but no constraints are learned.
-                    let learnable = gate(snapshot: snapshot) == nil
-                    if learnable { knowledge.recordObservedSize(id: target.id, actual: actual.size) }
+                    knowledge.recordObservedSize(id: target.id, actual: actual.size)
                     if actual.matches(request, tolerance: limits.tolerance) {
                         if report.status != .unchanged { report.status = .verified }
                         if report.noteKind == .minimumSizePushback {
@@ -980,8 +987,8 @@ public final class ArrangeOperation {
                     } else {
                         report.status = .mismatch
                         mismatched.append(target.id)
-                        let pushed = learnable && (actual.width > request.width + limits.tolerance || actual.height > request.height + limits.tolerance)
-                        let pulled = learnable && (actual.width < request.width - limits.tolerance || actual.height < request.height - limits.tolerance)
+                        let pushed = actual.width > request.width + limits.tolerance || actual.height > request.height + limits.tolerance
+                        let pulled = actual.width < request.width - limits.tolerance || actual.height < request.height - limits.tolerance
                         // As with a maximum, a minimum needs the same issued request to come back larger by the same amount again:
                         // an app that resizes its own window once (an Electron app maximizing a window it has just opened) gets the
                         // same plan written once more and then keeps its place, instead of turning into a window that cannot fit.
@@ -1237,8 +1244,10 @@ public final class ArrangeOperation {
     }
 
     /// Check right before each setter on one window: the operation gate and the window's membership. The gate can change during the membership read, so it is checked once more at the end.
-    private func mayWrite(_ id: WindowID, snapshot: Snapshot) -> Bool {
-        gate(snapshot: snapshot) == nil && !movedToAnotherSpace(id) && gate(snapshot: snapshot) == nil
+    private func writeStopReason(_ id: WindowID, snapshot: Snapshot) -> StopReason? {
+        if let reason = gate(snapshot: snapshot) { return reason }
+        if movedToAnotherSpace(id) { return .targetsChanged }
+        return gate(snapshot: snapshot)
     }
 
     /// The rest is not written once a restore fails. Returns why it stopped midway.
@@ -1271,7 +1280,10 @@ public final class ArrangeOperation {
             }
             let original = restoreTarget(report)
             let snapshot = builder.snapshot
-            switch system.writeFrame(id, frame: original, timeout: limits.perAppTimeout, shouldContinue: { [self] in mayWrite(id, snapshot: snapshot) }) {
+            switch system.writeFrame(id, frame: original, timeout: limits.perAppTimeout, shouldContinue: { [self] in
+                stopped = stopped ?? writeStopReason(id, snapshot: snapshot)
+                return stopped == nil
+            }) {
             case .issued:
                 builder.issued += 1
                 report.issued += 1

@@ -7,6 +7,23 @@ import MacSupport
 @testable import LazySpaceApp
 
 final class WindowInspectorTests: XCTestCase {
+    func testUnavailableListIsNotAnEmptySpace() {
+        let snapshot = Snapshot(trusted: true, spaceID: 1, workArea: .zero, windows: [], spaceObservationAvailable: true, windowListAvailable: false)
+        let inspection = Inspection(snapshot: snapshot, targets: [], excluded: [], takenAt: Date())
+        guard case .message(let text) = ReadyWindowController.presentation(inspection, waiting: [], waitingApplies: true, name: { $0 })
+        else { return XCTFail("Expected a message") }
+        XCTAssertNotEqual(text, ReadyWindowController.noWindowsText)
+        XCTAssertEqual(CLI.windowsText(inspection), text)
+        guard case .invocation(let invocation)? = CLI.parse(["list-windows", "--json"]) else { return XCTFail("parse") }
+        let output = CLI.execute(invocation, send: { request, _ in
+            if request.cmd == "inspect" { return ControlPort.Response(ok: true, message: "", operationID: "one") }
+            return ControlPort.Response(ok: true, message: "", inspection: inspection)
+        }, sleep: { _ in }, unavailable: "offline")
+        XCTAssertEqual(output.exitCode, 1)
+        XCTAssertTrue(output.stdout.contains("internal-error"))
+        XCTAssertTrue(output.stdout.contains("windowListAvailable"))
+    }
+
     func testRemediationIgnoresPauseAndLocalOff() {
         XCTAssertFalse(ReadyWindowController.showsRemediation(inspectorStatus()))
         XCTAssertNil(ReadyWindowController.remediationReason(inspectorStatus()))

@@ -58,6 +58,22 @@ public struct GridJoin: Equatable {
     /// neither their home nor a neighbor's row.
     public func placing(into layout: Layout, eligible: [WindowID], room: GridRoom) -> (layout: Layout, wrapped: Bool) {
         let tiled = Set(eligible)
+        var (layout, wrapped) = restoring(into: layout, eligible: tiled, room: room)
+        let present = Set(layout.windowIDs)
+        var seen = present
+        let new = (added + eligible).filter { tiled.contains($0) && seen.insert($0).inserted }
+        guard !new.isEmpty else { return (layout, wrapped) }
+        guard !layout.automaticShape else { return (layout.gridAppending(new, room: room), true) }
+        var anchor = atEnd ? nil : anchor.flatMap { present.contains($0) ? $0 : nil }
+        for id in new {
+            layout = layout.gridAdding(id, beside: anchor, atEnd: atEnd, room: room)
+            if !atEnd { anchor = id }
+        }
+        return (layout, wrapped)
+    }
+
+    /// Return only eligible windows. Without grid room a custom layout uses its own split axes.
+    public func restoring(into layout: Layout, eligible tiled: Set<WindowID>, room: GridRoom?) -> (layout: Layout, wrapped: Bool) {
         var layout = layout
         var wrapped = false
         for group in returns {
@@ -69,15 +85,6 @@ public struct GridJoin: Equatable {
             let placement = layout.placementReturning(ids, home: home, room: room, grid: true)
             wrapped = wrapped || placement.wrapped
             layout = placement.layout
-        }
-        let present = Set(layout.windowIDs)
-        let new = (added + eligible).filter { tiled.contains($0) && !present.contains($0) }
-        guard !new.isEmpty else { return (layout, wrapped) }
-        guard !layout.automaticShape else { return (layout.gridAppending(new, room: room), true) }
-        var anchor = atEnd ? nil : anchor.flatMap { present.contains($0) ? $0 : nil }
-        for id in new {
-            layout = layout.gridAdding(id, beside: anchor, atEnd: atEnd, room: room)
-            if !atEnd { anchor = id }
         }
         return (layout, wrapped)
     }

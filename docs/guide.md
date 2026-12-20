@@ -37,8 +37,9 @@ sudo ln -s /Applications/LazySpace.app/Contents/Resources/bin/lazyspace /usr/loc
 
 1. Open LazySpace. Its icon appears in the menu bar.
 2. The first time, macOS asks for access and Settings › General opens. Click **Open System Settings…** and turn on LazySpace in Privacy & Security › **Device Control and Data Access**. You can come back to this later from **Check Windows…** › **Show Fix…** › **Open General Settings**.
-3. Go to a Space and keep working. After you stay there for about a second without input, LazySpace tiles its windows. A single window fills the work area (the screen minus the menu bar and Dock).
-4. Open more windows. Each one joins beside the window you were using. When there is not enough room to tile them all, they overlap just enough to fit, with the window you are using in front, until there is room again. With three or more, a window you are not using can end up hidden behind the others; focus it with `⌥H` or `⌥L` and send it to another desktop with `⌥⇧1`–`⌥⇧9`.
+3. With access on, a short introduction opens once: arranging, resizing, swapping, the shortcut list, the menu bar, and **Check Windows…**. The shortcut list appears in the introduction only when LazySpace can detect held modifiers and the list is enabled. Close it whenever you like; Settings › **About** › **Show Introduction…** opens it again. Previewing it in Settings before granting access leaves setup pending. If automatic arrangement cannot start yet (for example, with Stage Manager on), **Check Windows…** opens instead and shows what to change, and the introduction waits for a later launch. After updating from an earlier version, the introduction opens once too.
+4. Go to a Space and keep working. After you stay there for about a second without input, LazySpace tiles its windows. A single window fills the work area (the screen minus the menu bar and Dock).
+5. Open more windows. Each one joins beside the window you were using. When there is not enough room to tile them all, they overlap just enough to fit, with the window you are using in front, until there is room again. With three or more, a window you are not using can end up hidden behind the others; focus it with `⌥H` or `⌥L` and send it to another desktop with `⌥⇧1`–`⌥⇧9`.
 
 If a Space should be left alone, uncheck **Automatically Arrange This Space** in the menu bar while you are on it. If an app should never be tiled, add it in Settings › Apps.
 
@@ -137,7 +138,7 @@ Choose **Settings…** from the menu bar.
 - **Shortcuts**: shortcuts for the main mode. Double-click a shortcut or press Return to change it; Delete removes it, Option-Delete restores its default, and **Restore Defaults** resets the whole list. Below the list, a warning appears only when switching to the neighboring Space cannot work, and it says what to change. Above the list, **When moving a window to another Space, switch to that Space** makes the Spaces shortcuts and the menu go with the window they move.
 - **Apps**: apps whose windows are never tiled, kept floating, or opened on another desktop. Each row shows the app's name and its bundle identifier; the name comes from the running app or the installed app, so it is blank for an app that is not installed and for a prefix rule such as `com.microsoft.*`. The identifier is the editable part. Right-click a row to choose **Don't Arrange**, **Floating**, or **Open on Desktop** and a desktop from 1 to 9. Choosing another action for a row that opens on a desktop drops its desktop number and `follow`. `follow` and title conditions are set in the configuration file.
 - **Advanced**: the configuration file.
-- **About**: the version, a link to the source on GitHub, and updates.
+- **About**: the version, a link to the source on GitHub, updates, and **Show Introduction…**.
 
 Binding modes and their entry shortcuts are edited only in the configuration file.
 
@@ -226,7 +227,7 @@ mode-main = "esc"
 float = "f"
 ```
 
-The menu bar shows the mode name while a mode other than `main` is active.
+The menu bar shows the mode name while a mode other than `main` is active. With `return-to-main`, choosing a command such as **Arrange Now** from the menu also returns you to `main`.
 
 ### Names for `[keys]`
 

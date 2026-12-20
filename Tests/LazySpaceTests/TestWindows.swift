@@ -31,6 +31,12 @@ enum TestWindows {
         return controller
     }
 
+    static func introduction(slides: [IntroductionSlide], reduceMotion: Bool, onClose: @escaping () -> Void) -> IntroductionWindowController {
+        let controller = IntroductionWindowController(slides: slides, reduceMotion: reduceMotion, onClose: onClose)
+        conceal(controller.window)
+        return controller
+    }
+
     static func inspector(loadInspection: @escaping (@escaping (Inspection) -> Void) -> Void,
                           readLive: @escaping () -> WindowInspectLive,
                           markReady: @escaping () -> Void,

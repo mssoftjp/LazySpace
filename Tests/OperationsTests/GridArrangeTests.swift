@@ -37,6 +37,42 @@ final class GridArrangeTests: XCTestCase {
         return (result, op.resultingLayout)
     }
 
+    func testCappedSharesAreNotAppliedTwiceWhenTheMiddleWindowReturns() throws {
+        let w = ids(3)
+        let s = system(3, area: CGRect(x: 0, y: 0, width: 1600, height: 900))
+        s.maximums[w[0]] = CGSize(width: 400, height: 900)
+        let (_, home) = arrange(s, columns: 3)
+        let widths: () -> [CGFloat] = { w.compactMap { s.frames[$0]?.width } }
+        XCTAssertEqual(widths(), [400, 600, 600])
+        s.gone = [w[1]]
+        let (_, away) = arrange(s, columns: 3, prior: home)
+        s.gone = []
+        let join = GridJoin(returns: [.init(home: try XCTUnwrap(home), ids: [w[1]])])
+        _ = arrange(s, columns: 3, prior: away, join: join)
+        XCTAssertEqual(widths(), [400, 600, 600])
+    }
+
+    func testNonTailReturnAfterPackingACappedWindow() {
+        let w = ids(5)
+        let s = system(5, area: CGRect(x: 0, y: 0, width: 1400, height: 1200))
+        let home = Planner.gridLayout(w, columns: 2)
+        s.maximums[w[0]] = CGSize(width: 400, height: 1200)
+        s.gone = [w[3]]
+        let (_, away) = arrange(s, columns: 2, prior: home)
+        s.gone = []
+        let (_, back) = arrange(s, columns: 2, prior: away, join: GridJoin(returns: [.init(home: home, ids: [w[3]])]))
+        XCTAssertEqual(back?.gridRows?.rows, home.gridRows?.rows)
+    }
+
+    func testShownDisplayRestoresACustomSplit() {
+        let w = ids(2)
+        let s = system(2, area: laptop)
+        let home = Layout(root: .split(.vertical, children: w.map(LayoutNode.leaf), ratios: [0.3, 0.7]))
+        let (_, back) = arrange(s, columns: 2, prior: home.removing([w[0]]), kind: "auto-arrive-shown",
+                                join: GridJoin(returns: [.init(home: home, ids: [w[0]])]))
+        XCTAssertEqual(back, home)
+    }
+
     /// A later automatic arrangement of `layout` leaves it as it is: the same rows, nothing floated, nothing written.
     func assertStays(_ s: FakeSystem, _ layout: Layout?, configure: (inout PlannerOptions) -> Void = { _ in },
                      file: StaticString = #filePath, line: UInt = #line) {

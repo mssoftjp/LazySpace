@@ -286,7 +286,7 @@ final class SettingsWindowTests: XCTestCase {
         let texts = views().compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor && !($0.superview is NSButton) }.map(\.stringValue).filter { !$0.isEmpty }
         XCTAssertEqual(texts, ["LazySpace", "Version 0.5.0 (202610111200)", "© 2026 Musashino Software"])
         let buttons = views().compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
-        XCTAssertEqual(buttons, ["github.com/mssoftjp/LazySpace"], "one link, and without an updater no update section")
+        XCTAssertEqual(buttons, ["github.com/mssoftjp/LazySpace", "Show Introduction…"], "one link, the introduction, and without an updater no update section")
         try button("github.com/mssoftjp/LazySpace").performClick(nil)
         XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/mssoftjp/LazySpace"])
         Copy.language = .japanese
@@ -2179,6 +2179,16 @@ final class SettingsWindowTests: XCTestCase {
         controller.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
         XCTAssertEqual(try appNameLabel(row: 2).stringValue, "Calculator 2")
         XCTAssertEqual(try appNameLabel(row: 0).stringValue, "")
+    }
+
+    /// Settings › About opens the introduction again.
+    func testAboutOpensTheIntroduction() throws {
+        try load(Config())
+        var opened = 0
+        controller.showIntroduction = { opened += 1 }
+        try select(.about)
+        try button("Show Introduction…").performClick(nil)
+        XCTAssertEqual(opened, 1)
     }
 
     /// The rule both Settings › Apps "+" and the window list's "Don't Arrange This App" add; an existing rule is never replaced.

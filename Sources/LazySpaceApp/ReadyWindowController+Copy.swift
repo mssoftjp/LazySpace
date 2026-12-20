@@ -35,6 +35,7 @@ extension ReadyWindowController {
         let snapshot = inspection.snapshot
         if !snapshot.trusted { return .message(windowsUnavailableText) }
         if !snapshot.spaceObservationAvailable || snapshot.spaceID == nil { return .message(unknownSpaceText) }
+        if !snapshot.windowListAvailable { return .message(L(.windowListReadFailed)) }
         let rows = listRows(inspection, waiting: waiting, waitingApplies: waitingApplies, name: name)
         if rows.isEmpty { return .message(noWindowsText) }
         return .rows(rows)

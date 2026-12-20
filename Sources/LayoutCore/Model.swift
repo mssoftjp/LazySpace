@@ -428,11 +428,18 @@ public struct Layout: Equatable, Codable {
                 return home.keepingShares(of: self, since: room.savedLayout(wrapped))
             }
         }
-        if !Layout.sameShape(root, home.removing(ids, keepHeights: ids).root) {
-            guard grid, home.automaticShape, let moved = home.gridCompacted(ids, keepHeights: ids),
-                  Layout.sameShape(root, moved.root) else { return nil }
+        // A capped window may have given its unused width to a neighbor while the others were away.
+        func restored(matching candidate: Layout) -> Layout? {
+            if let room, home.automaticShape {
+                let packed = room.savedLayout(candidate)
+                if Layout.sameShape(root, packed.root) { return home.keepingShares(of: self, since: packed) }
+            }
+            guard Layout.sameShape(root, candidate.root) else { return nil }
+            return room != nil && home.automaticShape ? home.keepingShares(of: self) : home.normalized()
         }
-        return room != nil && home.automaticShape ? home.keepingShares(of: self) : home.normalized()
+        if let back = restored(matching: home.removing(ids, keepHeights: ids)) { return back }
+        guard grid, home.automaticShape, let moved = home.gridCompacted(ids, keepHeights: ids) else { return nil }
+        return restored(matching: moved)
     }
 
     /// Whether `home` can be taken back whole: LazySpace made both structures or neither (`automaticShape`). When that changed since (an
@@ -576,11 +583,12 @@ public struct Layout: Equatable, Codable {
 
     /// Where a share edit of `id` starts, and whether the splits it moves tile by their ratios. The split it moves along each of `axes` is the nearest
     /// split along that axis holding `id` and another window, as `LayoutEdit.resize` finds it. It takes the ratios of its tiles, for all of its
-    /// children, so the edit moves a boundary from where it is shown: with `limits`, where its children's minimums hold the tiles away from its ratios
+    /// children, so the edit moves a boundary from where it is shown: with `limits`, where size limits hold the tiles away from its ratios
     /// (a plan's own tiles); without, wherever its ratios do not give the tiles within `tolerance` (frames a drag was measured from). Every other split
     /// keeps its ratios. `tiled` is false when such a split is an accordion or shown as one (folded), whose tiles do not follow its ratios.
     public func shareEditStart(editing id: WindowID, along axes: [Axis], rects: [WindowID: CGRect], shape: Layout,
-                               limits: (constraints: [WindowID: SizeKnowledge], options: PlannerOptions)?, tolerance: Double = 0) -> (layout: Layout, tiled: Bool) {
+                               limits: (constraints: [WindowID: SizeKnowledge], options: PlannerOptions)?, maximums: [WindowID: CGSize] = [:],
+                               tolerance: Double = 0) -> (layout: Layout, tiled: Bool) {
         guard let root, let path = LayoutEdit.pathTo(id, in: root) else { return (self, false) }
         var nodes = [root]
         for index in path { if let children = nodes.last?.box?.children { nodes.append(children[index]) } }
@@ -604,8 +612,12 @@ public struct Layout: Equatable, Codable {
                 tiled = false
                 return same
             }
-            guard let reading = Layout.reading(children, ratios: ratios, along: axis, rects: rects, limits: limits, tolerance: tolerance),
-                  limits == nil ? !reading.given : reading.held else { return same }
+            guard let reading = Layout.reading(children, ratios: ratios, along: axis, rects: rects, limits: limits,
+                                               maximums: maximums, tolerance: tolerance),
+                  !reading.given else { return same }
+            // Editing a short window itself discards its temporary height and uses its intended share. A short
+            // neighbor must not hide the real boundary of the window being edited when other limits also bind.
+            if limits != nil, axis == .vertical, leftoverHeights[id] != nil, !reading.held { return same }
             return .split(axis, children: inner, ratios: reading.tiles)
         }
         return (Layout(root: show(root, shape: shape.root, at: []), leftoverHeights: leftoverHeights, automaticShape: automaticShape), tiled)
@@ -652,11 +664,13 @@ public struct Layout: Equatable, Codable {
     }
 
     /// How a split's ratios relate to its frames: `given` when they give these lengths with no minimum, `held` when they do only with the
-    /// children's known minimums (a window held at its minimum), and the ratios of the frames. nil when a child has no frame or the frames have no length.
+    /// children's known minimums and any supplied maximums. Share edits include learned caps but omit temporary leftover heights.
+    /// Returns nil when a child has no frame or the frames have no length.
     /// Read back from whole-point lengths, ratios lean toward the last child, more with every change of work-area size and back, and a window
     /// held at its minimum on a smaller area would keep the others from their shares on a larger one; so a split that is given or held keeps its ratios.
     private static func reading(_ children: [LayoutNode], ratios: [Double], along axis: Axis, rects: [WindowID: CGRect],
-                                limits: (constraints: [WindowID: SizeKnowledge], options: PlannerOptions)?, tolerance: Double = 0) -> (given: Bool, held: Bool, tiles: [Double])? {
+                                limits: (constraints: [WindowID: SizeKnowledge], options: PlannerOptions)?, maximums: [WindowID: CGSize] = [:],
+                                tolerance: Double = 0) -> (given: Bool, held: Bool, tiles: [Double])? {
         guard children.allSatisfy({ child in child.windowIDs.contains { rects[$0] != nil } }) else { return nil }
         let lengths = children.map { span($0, along: axis, rects: rects) }
         let total = lengths.reduce(0, +)
@@ -677,7 +691,10 @@ public struct Layout: Equatable, Codable {
                 let minimum = Planner.minimum(of: child, constraints: limits.constraints, options: limits.options, assumed: &assumed)
                 return Double(axis == .horizontal ? minimum.width : minimum.height)
             }
-            return gives(Planner.distribute(available: total, ratios: ratios, minimums: minimums))
+            let caps = maximums.isEmpty ? nil : children.map {
+                Planner.maximumLength(of: $0, along: axis, maximums: maximums, options: limits.options)
+            }
+            return gives(Planner.distribute(available: total, ratios: ratios, minimums: minimums, maximums: caps))
         } == true
         return (given, held, tiles)
     }

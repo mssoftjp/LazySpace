@@ -99,6 +99,7 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
     /// Windows missing only from operation observations (scoped to the layout and the windows being added, so they also hold other windows),
     /// standing in for windows briefly missing from an app's AX list. A look at only these windows still sees them.
     var hiddenFromScopedSnapshots: Set<WindowID> = []
+    var omittedFromAX: Set<WindowID> = []
     var onSpaceRead: (() -> Void)?
     func snapshot() -> Snapshot {
         onSnapshot?()
@@ -108,7 +109,7 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
                  spaceObservationAvailable: spaceObservationAvailable)
         // Like the real observation, an app that does not answer leaves out its windows and is reported unobserved.
         let unanswering = Set(snap.windows.map(\.pid)).intersection(unansweringPIDs)
-        snap.windows.removeAll { unanswering.contains($0.pid) }
+        snap.windows.removeAll { unanswering.contains($0.pid) || omittedFromAX.contains($0.id) }
         snap.unobservedApps = unanswering.sorted().map { "pid\($0)" }
         return snap
     }

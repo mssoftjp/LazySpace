@@ -203,7 +203,46 @@ final class TextFitTests: XCTestCase {
             backed.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
             backed.addSubview(sheet)
             try save(backed, "\(language.rawValue)-shortcut-list")
+            let slides = IntroductionSlides.make(config: Config())
+            let introduction = TestWindows.introduction(slides: slides, reduceMotion: true, onClose: {})
+            defer { introduction.close() }
+            introduction.showWindow(nil)
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                introduction.window?.appearance = NSAppearance(named: appearance)
+                let look = appearance == .aqua ? "" : "-dark"
+                for page in slides.indices {
+                    introduction.show(page: page)
+                    let content = try XCTUnwrap(introduction.window?.contentView)
+                    // Both steps of the picture: the start, and the result Reduce Motion keeps.
+                    for step in [0, 1] {
+                        introduction.picture.step = step
+                        try save(content, "\(language.rawValue)-introduction-\(page + 1)-step\(step)\(look)")
+                    }
+                }
+            }
         }
+    }
+
+    /// Every slide fits the introduction's one window size, in every language.
+    func testIntroductionFitsInEveryLanguage() throws {
+        var found: [String] = []
+        var sizes = Set<String>()
+        for language in Language.allCases {
+            Copy.language = language
+            let slides = IntroductionSlides.make(config: Config())
+            let controller = TestWindows.introduction(slides: slides, reduceMotion: true, onClose: {})
+            defer { controller.close() }
+            controller.showWindow(nil)
+            for page in slides.indices {
+                controller.show(page: page)
+                let content = try XCTUnwrap(controller.window?.contentView)
+                content.layoutSubtreeIfNeeded()
+                found += Self.clippedText(in: content).map { "\(language.rawValue) slide \(page + 1): \($0)" }
+                sizes.insert("\(content.frame.size)")
+            }
+        }
+        XCTAssertEqual(found, [], "text that does not fit:\n" + found.joined(separator: "\n"))
+        XCTAssertEqual(sizes.count, 1, "one size for every language and slide: \(sizes)")
     }
 
     func testWindowListTextFitsInEveryLanguage() throws {
