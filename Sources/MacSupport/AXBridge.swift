@@ -5,10 +5,23 @@ import Foundation
 public enum AXTrust {
     public enum Scope { case none, limited, all }
 
+    /// The 27.0 SDK lacks these public 27.3 constants. Resolve their exported
+    /// CFStringRef values once, but always ask macOS for the current decision.
+    static let systemAllAppOptions = allAppOptions { name in
+        guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) else { return nil }
+        return address.load(as: Unmanaged<CFString>?.self)?.takeUnretainedValue()
+    }
+
+    static func allAppOptions(lookup: (String) -> CFString?) -> CFDictionary? {
+        guard let key = lookup("kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let target = lookup("kAXTrustedCheckTargetAllApplications") else { return nil }
+        return [key as String: target] as CFDictionary
+    }
+
     /// Process trust alone can include Ask First. Query the all-app target without touching any other app.
     public static func isTrusted() -> Bool {
         if #available(macOS 27.3, *) {
-            let options = [kAXTrustedCheckOptionTargetBundleIdentifier as String: kAXTrustedCheckTargetAllApplications] as CFDictionary
+            guard let options = systemAllAppOptions else { return false }
             return AXIsProcessTrustedWithOptions(options)
         }
         return AXIsProcessTrusted()
