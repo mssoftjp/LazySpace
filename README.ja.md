@@ -6,7 +6,7 @@ LazySpaceを起動したら、あとは普段どおりに作業するだけで�
 
 [English](README.md) · [使い方](docs/guide.ja.md) · [Releases](https://github.com/mssoftjp/LazySpace/releases)
 
-![LazySpaceがターミナルのウインドウを4つ自動で並べ、そのうち1つを別の操作スペースへ移す様子](docs/demo.gif)
+![LazySpaceが4つのアプリのウインドウを自動で並べ、ドラッグでサイズや位置を変えたあと、Safariを別の操作スペースへ移す様子](docs/demo.ja.gif)
 
 ## LazySpaceを作った背景
 

@@ -6,7 +6,7 @@ Open LazySpace and keep working. The windows in each Space line up on their own,
 
 [日本語](README.ja.md) · [Guide](docs/guide.md) · [Releases](https://github.com/mssoftjp/LazySpace/releases)
 
-![LazySpace automatically tiles four Terminal windows and moves one to another Space](docs/demo.gif)
+![LazySpace tiles four apps as you open them. Drag to resize or swap windows, then move Safari to another Space.](docs/demo.gif)
 
 ## Why LazySpace
 
