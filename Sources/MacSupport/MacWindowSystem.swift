@@ -54,7 +54,10 @@ public final class MacWindowSystem: WindowSystem {
         }
     }
 
-    public init(readTimeout: TimeInterval = 1.0) {
+    public let access: WindowAccess
+
+    public init(readTimeout: TimeInterval = 1.0, access: WindowAccess = WindowAccess(started: true)) {
+        self.access = access
         self.readTimeout = readTimeout
     }
 
@@ -111,7 +114,7 @@ public final class MacWindowSystem: WindowSystem {
         return .other
     }
 
-    public var axTrusted: Bool { AXTrust.isTrusted() }
+    public var axTrusted: Bool { access.allowed }
 
     public func snapshot(limitingTo ids: Set<WindowID>?) -> Snapshot {
         snapshot(limitingTo: ids, before: nil)
@@ -125,7 +128,7 @@ public final class MacWindowSystem: WindowSystem {
 
     /// `space` observes that Space as if it were current (a Space another display is showing); nil observes the current Space.
     private func snapshot(limitingTo ids: Set<WindowID>?, before deadline: Date?, space: UInt64? = nil) -> Snapshot {
-        let trusted = AXTrust.isTrusted()
+        let trusted = axTrusted
         let active = space ?? spaces?.activeSpace()
         // Split View and fullscreen transition windows can report AXFullScreen
         // late or false. The native Space type also excludes them from tiling.
@@ -392,7 +395,7 @@ public final class MacWindowSystem: WindowSystem {
     /// If the Space changed during collection, nothing is retained. Unresponsive apps are dropped (observation backoff is left to normal observation).
     /// False only when the full window list could not be read (nothing can be matched without it), so the caller tries again.
     public func retainElements(for ids: Set<WindowID>, deadline: Date) -> Bool {
-        guard !ids.isEmpty, AXTrust.isTrusted(), let spaces, let active = spaces.activeSpace() else { return true }
+        guard !ids.isEmpty, axTrusted, let spaces, let active = spaces.activeSpace() else { return true }
         guard let cgWindows = WindowList.allIfAvailable() else { return false }
         // This runs on every arrival even while paused; drop elements of closed windows here too.
         lock.lock()
@@ -456,6 +459,7 @@ public final class MacWindowSystem: WindowSystem {
     }
 
     private func cached(_ id: WindowID) -> Cached? {
+        guard axTrusted else { return nil }
         lock.lock()
         if let c = cache[id] { lock.unlock(); return c }
         lock.unlock()
@@ -484,6 +488,7 @@ public final class MacWindowSystem: WindowSystem {
     /// Reads the frame within the time left until the deadline. A window without a cached element is not observed here (an observation
     /// could take longer), so it gives `.failed`.
     public func readFrame(_ id: WindowID, before deadline: Date) -> FrameRead {
+        guard axTrusted else { return .failed(L(.macWindowSystemTheWindowHasNotBeen)) }
         lock.lock(); let c = cache[id]; lock.unlock()
         guard let c else { return WindowList.exists(id.raw) ? .failed(L(.macWindowSystemTheWindowHasNotBeen)) : .gone }
         // The deadline shortens the cached elements' limits; later reads, writes, and raises expect the usual ones (as `prepareForCaching` leaves them).
@@ -549,6 +554,7 @@ public final class MacWindowSystem: WindowSystem {
 
     /// Reads only windows seen in the last observation; never reobserves for an unseen window.
     public func windowTitle(_ id: WindowID) -> String? {
+        guard axTrusted else { return nil }
         lock.lock(); let c = cache[id]; lock.unlock()
         guard let c else { return nil }
         c.app.setMessagingTimeout(readTimeout)
@@ -558,6 +564,7 @@ public final class MacWindowSystem: WindowSystem {
     public func focusedWindowID() -> WindowID? { focusedWindowID(within: readTimeout) }
 
     public func focusedWindowID(within timeout: TimeInterval) -> WindowID? {
+        guard axTrusted else { return nil }
         guard let pid = FrontmostApp.pid() else { return nil }
         let appElement = AXElement.application(pid: pid)
         appElement.setMessagingTimeout(timeout)
@@ -683,6 +690,7 @@ public final class MacWindowSystem: WindowSystem {
 
     /// Whether an observed window is minimized, read within the time left until the deadline without re-enumerating; nil when unreadable.
     public func readMinimized(_ id: WindowID, deadline: Date) -> Bool? {
+        guard axTrusted else { return nil }
         lock.lock(); let c = cache[id]; lock.unlock()
         guard let c, Self.within(deadline, c) else { return nil }
         switch c.element.copyAttribute(kAXMinimizedAttribute) {
@@ -713,8 +721,8 @@ public final class MacWindowSystem: WindowSystem {
     /// Fresh, bounded observation of a Space another display is showing (never the current Space). Elements are cached as observed on that Space,
     /// so `readFrame(inSpace:)` and `writeFrame(inSpace:)` can use them.
     public func snapshot(ofShownSpace space: UInt64, windows ids: Set<WindowID>, deadline: Date) -> Snapshot {
-        let unavailable = Snapshot(trusted: AXTrust.isTrusted(), spaceID: space, workArea: .zero, windows: [], spaceObservationAvailable: false)
-        guard AXTrust.isTrusted(), let spaces, let display = spaceDisplay(space), display.shown, spaces.activeSpace() != space else { return unavailable }
+        let unavailable = Snapshot(trusted: axTrusted, spaceID: space, workArea: .zero, windows: [], spaceObservationAvailable: false)
+        guard axTrusted, let spaces, let display = spaceDisplay(space), display.shown, spaces.activeSpace() != space else { return unavailable }
         var snap = snapshot(limitingTo: ids, before: deadline, space: space)
         // The Space must still be shown, not current, and on the same display with the same work area after the reads.
         // The work area is the matched display's (never the main display's fallback).
@@ -727,8 +735,8 @@ public final class MacWindowSystem: WindowSystem {
     /// Returns only windows whose window ID and pid match and whose attributes were all read; the others go into `unobservedApps`.
     /// Each AX request is cut off at the time left until the deadline, and none is sent after it.
     public func snapshot(ofHiddenSpace space: UInt64, windows ids: Set<WindowID>, deadline: Date) -> Snapshot {
-        let unavailable = Snapshot(trusted: AXTrust.isTrusted(), spaceID: space, workArea: .zero, windows: [], spaceObservationAvailable: false)
-        guard AXTrust.isTrusted(), let spaces, let display = spaceDisplay(space), !display.shown,
+        let unavailable = Snapshot(trusted: axTrusted, spaceID: space, workArea: .zero, windows: [], spaceObservationAvailable: false)
+        guard axTrusted, let spaces, let display = spaceDisplay(space), !display.shown,
               spaces.activeSpace() != space else { return unavailable }
         let fullList = WindowList.allIfAvailable()
         let cgWindows = fullList ?? [:]
@@ -826,6 +834,7 @@ public final class MacWindowSystem: WindowSystem {
 
     /// The element observed on that Space, only if the window ID has not changed (not reused by another window).
     private func retained(_ id: WindowID, on space: UInt64, deadline: Date, observing access: AXObservationAccess? = nil) -> Cached? {
+        guard axTrusted else { return nil }
         lock.lock(); let c = cache[id]; lock.unlock()
         guard var c, c.observedSpace == space, let record = WindowList.all()[id.raw], record.pid == c.pid else { return nil }
         c.element = c.element.observing(access)
@@ -943,6 +952,7 @@ public final class MacWindowSystem: WindowSystem {
 
     /// Dialog-region evidence (one window, bounded). A missing attribute counts as known; any unreadable attribute gives nil.
     public func dialogEvidence(pid: pid_t, window id: WindowID, deadline: Date) -> DialogEvidence? {
+        guard axTrusted else { return nil }
         let budget = AXReadBudget(timeout: readTimeout, deadline: deadline)
         func read(_ element: AXElement, _ name: String) -> CFTypeRef?? {
             guard budget.prepare(element) else { return nil }

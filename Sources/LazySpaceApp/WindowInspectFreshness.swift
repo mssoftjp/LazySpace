@@ -88,7 +88,6 @@ struct WindowInspectLive {
     var spaceObservationAvailable: Bool
     var waiting: Set<WindowID>
     var status: WindowListStatus
-    var firstLaunchDone: Bool
 
     var context: WindowInspectContext {
         WindowInspectContext(spaceID: spaceID, trusted: trusted, spaceObservationAvailable: spaceObservationAvailable)

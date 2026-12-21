@@ -528,21 +528,21 @@ extension DesktopShortcutTests {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = StateStore(root: root)
         var state = PersistedState()
-        state.firstLaunchDone = true
+        state.arrangementStarted = true
         store.save(state)
         let url = root.appendingPathComponent("state.json")
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         object["desktopShortcutHintDismissed"] = true
         try JSONSerialization.data(withJSONObject: object).write(to: url)
         let loaded = store.load()
-        XCTAssertTrue(loaded.firstLaunchDone, "the rest of the state is kept")
+        XCTAssertEqual(loaded.arrangementStarted, true, "the rest of the state is kept")
         store.save(loaded)
         XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("desktopShortcutHintDismissed"))
     }
 
     /// State files missing a required key are not loaded.
     func testIncompleteStateFilesAreRejected() throws {
-        let data = Data(#"{"paused":false,"firstLaunchDone":true}"#.utf8)
+        let data = Data(#"{"paused":false,"arrangementStarted":true}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(PersistedState.self, from: data))
     }
 

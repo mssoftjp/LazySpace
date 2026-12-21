@@ -106,10 +106,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let accessState = NSTextField(labelWithString: "")
     private let accessCaption = NSTextField.settingsText( "")
     private let accessButton = NSButton(title: "", target: nil, action: nil)
-    private let accessHelp = NSTextField.settingsText( "")
-    private var accessCaptionRow: NSGridRow?
-    private var accessButtonRow: NSGridRow?
-    private var accessHelpRow: NSGridRow?
     private let loginBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let loginStatus = NSTextField.settingsText( "")
     private let loginSettingsButton = NSButton(title: "", target: nil, action: nil)
@@ -126,6 +122,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     var isPollingNotificationPermission: Bool { permissionPoll != nil }
     /// Nil when this copy cannot send notifications (no bundle, tests); the checkbox still saves the choice.
     /// Opens the introduction (Settings › About › Show Introduction…).
+    var showAccessSetup: (() -> Void)?
     var showIntroduction: (() -> Void)?
 
     var attention: AttentionNotifier? {
@@ -790,14 +787,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func buildGeneral() -> NSView {
         accessIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         accessIcon.setContentHuggingPriority(.required, for: .horizontal)
-        for label in [accessCaption, accessHelp] {
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = .secondaryLabelColor
-            label.maximumNumberOfLines = 0
-            label.cell?.wraps = true
-        }
+        accessCaption.font = .systemFont(ofSize: 11)
+        accessCaption.textColor = .secondaryLabelColor
+        accessCaption.maximumNumberOfLines = 0
+        accessCaption.cell?.wraps = true
         accessCaption.stringValue = SettingsCopy.accessCaption
-        accessHelp.stringValue = SettingsCopy.accessHelp
         accessButton.title = SettingsCopy.accessButton
         accessButton.target = self; accessButton.action = #selector(openAccessSettings)
         let accessRow = NSStackView(views: [accessIcon, accessState])
@@ -820,10 +814,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         languagePopup.target = self; languagePopup.action = #selector(controlChanged)
         let form = SettingsForm(labelWidth: SettingsPaneLayout.formLabelWidth)
         form.addLabeled(SettingsCopy.accessTitle, accessRow)
-        accessCaptionRow = form.addPlain(accessCaption)
-        accessButtonRow = form.addPlain(accessButton)
-        accessHelpRow = form.addPlain(accessHelp)
-        accessHelpRow?.bottomPadding = 10
+        form.addPlain(accessCaption)
+        form.addPlain(accessButton).bottomPadding = 10
         form.addPlain(loginBox)
         loginStatusRow = form.addPlain(loginStatus)
         loginSettingsRow = form.addPlain(loginSettingsButton)
@@ -1653,34 +1645,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func openLoginSettings() { LoginItem.openSystemSettings() }
 
-    /// Reviewing individual apps does not require another prompt when the process is already trusted.
     @objc private func openAccessSettings() {
-        if !AXTrust.isTrusted() { AXTrust.requestPrompt() }
-        AXTrust.openSystemSettings()
+        if coordinator.setupPending { showAccessSetup?() }
+        else { AXTrust.openSystemSettings() }
     }
 
-    /// Rereads the permission state, leaving the draft and fields being typed alone.
     func refreshAccess() {
-        let before = accessButtonRow?.isHidden
         renderAccess()
-        if before != accessButtonRow?.isHidden { resizePane() }
+        resizePane()
     }
 
     private func renderAccess() {
         let trusted = AXTrust.isTrusted()
+        accessButton.title = coordinator.setupPending ? L(.accessSetupGuide) : SettingsCopy.accessButton
         accessIcon.image = NSImage(
             systemSymbolName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
             accessibilityDescription: nil)
         accessIcon.contentTintColor = trusted ? .systemGreen : .systemOrange
         accessState.stringValue = trusted ? SettingsCopy.accessAllowed : SettingsCopy.accessNotAllowed
         accessState.setAccessibilityLabel(SettingsCopy.accessTitle)
-        let hideHelp = trusted && !AccessPane.supportsAppSelection
-        accessButton.isHidden = hideHelp
-        accessButtonRow?.isHidden = hideHelp
-        accessHelp.isHidden = hideHelp
-        accessHelpRow?.isHidden = hideHelp
-        // Space between the permission row and login items; without permission, the space goes below the caption.
-        accessCaptionRow?.bottomPadding = hideHelp ? 10 : 0
     }
 
     private func renderLogin() {

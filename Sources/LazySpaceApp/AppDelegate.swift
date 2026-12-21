@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let systemSettingsBundleID = "com.apple.systempreferences"
     private weak var trackedMenu: NSMenu?
     private var menuRefreshTimer: Timer?
-    private static let accessPromptedKey = "access.prompted"
+    private var requestedAccess = false
+    private var setup: AccessSetupController?
     /// Set by `main.swift`, the only place that knows Sparkle; nil in tests. Called once after launch.
     var makeUpdates: (() -> UpdateChecking?)?
     private var updates: UpdateChecking?
@@ -73,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The same places the status menu opens for these problems.
     private func openAttention(_ kind: AttentionReason.Kind) {
         switch kind {
-        case .accessibility: showSettings(pane: .general)
+        case .accessibility: showAccessSetup()
         case .configuration: showSettings(pane: nil)
         case .automaticArrangement: showReady()
         }
@@ -81,13 +82,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Notifications may have been allowed in System Settings meanwhile.
     func applicationDidBecomeActive(_ notification: Notification) {
+        refreshAccess()
         if attention?.enabled == true { attention?.refreshPermission() }
     }
 
     /// Clicking the macOS prompt and "Open System Settings…" both lead to System Settings, and LazySpace is told nothing when the
     /// switch changes there; reread when the user leaves it, also with Settings closed.
     func systemSettingsLeft() {
+        coordinator.checkTrust()
+        refreshAccess()
         if attention?.enabled == true { attention?.refreshPermission() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag && coordinator.setupPending { showAccessSetup() }
+        return true
     }
 
     /// A notification left behind would relaunch LazySpace when clicked.
@@ -116,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys = Hotkeys(bindings: HotkeyBinding.from(coordinator.config, mode: coordinator.mode)) { [weak self] action, source, pressedAt in
             self?.perform(action, source: source, pressedAt: pressedAt)
         }
-        _ = hotkeys?.register()
+        if !coordinator.setupPending { _ = hotkeys?.register() }
         syncCommandKeys()
         coordinator.system.input.onFlagsChanged = { [weak self] flags, count in self?.scheduleCheatsheet(flags, inputCount: count) }
         focusBorder.apply(coordinator.config.focusBorder)
@@ -135,7 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings.applyConfigStatus(error, isError: self?.coordinator.configError != nil)
         }
         coordinator.onModeChange = { [weak self] _ in self?.reregisterHotkeys() }
-        coordinator.onTrustChange = { [weak self] trusted in self?.trustChanged(trusted) }
+        coordinator.onTrustChange = { [weak self] _ in
+            self?.reregisterHotkeys()
+            self?.refreshAccess()
+        }
         // Right after the permission changes, the old value may be returned, so reread after a short delay.
         trustToken = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.coordinator.checkTrust() }
@@ -168,45 +180,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Before Settings can open, so it shows the update section from the start.
         updates = makeUpdates?()
-        // Windows never move at launch. Without permission, Settings > General asks for it; the system dialog appears only once.
-        // With permission, the introduction or the window list may open (`LaunchWindow`).
         let s = coordinator.status()
-        if !s.trusted {
-            if !UserDefaults.standard.bool(forKey: Self.accessPromptedKey) {
-                UserDefaults.standard.set(true, forKey: Self.accessPromptedKey)
-                AXTrust.requestPrompt()
-            }
-            showSettings(pane: .general)
-        }
-        open(launchWindow(s, readyRequested: showReadyAtLaunch))
-    }
-
-    private func launchWindow(_ s: AppStatus, readyRequested: Bool) -> LaunchWindow {
-        LaunchWindow.decide(trusted: s.trusted, manualAvailable: s.manualAvailable, autoAvailable: s.autoAvailable,
-                            firstLaunchDone: coordinator.state.firstLaunchDone,
-                            introductionSeen: IntroductionRecord.seen(in: .standard), readyRequested: readyRequested)
+        open(LaunchWindow.decide(trusted: s.trusted, manualAvailable: s.manualAvailable,
+                                 arrangementStarted: !coordinator.setupPending, readyRequested: showReadyAtLaunch))
     }
 
     private func open(_ window: LaunchWindow) {
         switch window {
         case .none: break
+        case .accessSetup: showAccessSetup()
         case .windowList: showReady()
-        case .introduction: showIntroduction(atLaunch: true)
         }
     }
 
     private var introduction: IntroductionWindowController?
 
-    /// Keep one introduction window, whether opened at launch or from Settings.
-    private func showIntroduction(atLaunch: Bool) {
-        if let introduction {
-            if atLaunch { introduction.adoptForLaunch() }
-        } else {
-            introduction = IntroductionRecord.window(
-                config: coordinator.config, monitorsModifiers: coordinator.system.inputMode == .mouseAndKeyboard, preferences: .standard,
-                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                atLaunch: atLaunch, markFirstLaunchDone: { [weak self] in self?.coordinator.markFirstLaunchDone() },
-                onClose: { [weak self] in self?.introduction = nil })
+    private func showIntroduction() {
+        if introduction == nil {
+            let slides = IntroductionSlides.make(config: coordinator.config, monitorsModifiers: coordinator.system.inputMode == .mouseAndKeyboard)
+            introduction = IntroductionWindowController(slides: slides, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                                        onClose: { [weak self] in self?.introduction = nil })
         }
         introduction?.showWindow(nil)
         introduction?.window?.makeKeyAndOrderFront(nil)
@@ -218,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hideCheatsheet()
         switch action {
         case .edit(let command): runEdit(command, source: source, pressedAt: pressedAt, menuTarget: menuTarget)
-        case .arrange: coordinator.markFirstLaunchDone(); coordinator.arrange(source: source, pressedAt: pressedAt)
+        case .arrange: coordinator.arrange(source: source, pressedAt: pressedAt)
         case .integrate:
             if coordinator.requestIntegrate(source: source, pressedAt: pressedAt) == .nothingWaiting { return }
         case .pauseResume:
@@ -243,6 +236,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Switches to the current mode's shortcuts and shows the mode name in the status item.
     private func reregisterHotkeys() {
         guard let hotkeys, !recordingShortcut else { return }
+        guard !coordinator.setupPending else {
+            hotkeys.unregister()
+            syncCommandKeys()
+            hideCheatsheet()
+            return
+        }
         let mode = coordinator.mode
         _ = hotkeys.replace(HotkeyBinding.from(coordinator.config, mode: mode))
         syncCommandKeys()
@@ -352,8 +351,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 menu.addItem(.separator())
             case .accessibility, .configError:
-                let item = NSMenuItem(title: entry.title, action: entry.kind == .accessibility ? #selector(showGeneralSettingsAction) : #selector(showSettingsAction), keyEquivalent: "")
-                item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+                let item = NSMenuItem(title: entry.title, action: entry.kind == .accessibility ? #selector(showAccessSetup) : #selector(showSettingsAction), keyEquivalent: "")
+                let symbol = entry.kind == .accessibility ? "checklist" : "exclamationmark.triangle"
+                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
                 item.target = self
                 menu.addItem(item)
                 menu.addItem(.separator())
@@ -595,12 +595,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settings?.resolveLeave() == false { return }
         updates?.checkForUpdates()
     }
-    @objc private func showGeneralSettingsAction() { showSettings(pane: .general) }
 
-    private func trustChanged(_ trusted: Bool) {
+    private func refreshAccess() {
         settings?.refreshAccess()
-        // On first launch, decide again as soon as permission is granted.
-        if trusted, !coordinator.state.firstLaunchDone { open(launchWindow(coordinator.status(), readyRequested: false)) }
+        setup?.refresh()
+    }
+
+    @objc private func showAccessSetup() {
+        guard coordinator.setupStep != .complete else { return }
+        if setup == nil {
+            setup = AccessSetupController(step: { [coordinator] in coordinator.setupStep }, action: { [weak self] step in
+                self?.performSetup(step)
+            }) { [weak self] in
+                self?.setup = nil
+                self?.settings?.refreshAccess()
+            }
+        }
+        setup?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        setup?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func performSetup(_ step: AccessStep) {
+        guard step == coordinator.setupStep else { refreshAccess(); return }
+        switch step {
+        case .access, .limited:
+            if step == .access && !requestedAccess {
+                requestedAccess = true
+                AXTrust.requestPrompt()
+            }
+            AXTrust.openSystemSettings()
+        case .restart:
+            guard settings?.resolveLeave() != false else { return }
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            open.arguments = ["-n", Bundle.main.bundlePath, "--args", "--relaunch"]
+            do {
+                try open.run()
+                open.waitUntilExit()
+                if open.terminationStatus == 0 { NSApp.terminate(nil) }
+                else { NSSound.beep() }
+            } catch { NSApp.presentError(error) }
+        case .input: AXTrust.openInputMonitoringSettings()
+        case .start:
+            if coordinator.completeSetup() { setup?.close() }
+            else { refreshAccess() }
+        case .complete: break
+        }
     }
 
     private func showSettings(pane: SettingsPane?) {
@@ -608,7 +649,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings = SettingsWindowController()
             settings?.updates = updates
             settings?.attention = attention
-            settings?.showIntroduction = { [weak self] in self?.showIntroduction(atLaunch: false) }
+            settings?.showAccessSetup = { [weak self] in self?.showAccessSetup() }
+            settings?.showIntroduction = { [weak self] in self?.showIntroduction() }
             // While recording a key, unregister global shortcuts so the pressed key does not run an action.
             settings?.onRecording = { [weak self] recording in
                 guard let self else { return }

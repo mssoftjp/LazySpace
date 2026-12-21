@@ -98,9 +98,9 @@ final class WindowInspectorTests: XCTestCase {
     func testTheInputMonitoringButtonOpensThatPane() {
         var opened: [String] = []
         let live = WindowInspectLive(spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inputMonitoringOffStatus(), firstLaunchDone: true)
+                                     status: inputMonitoringOffStatus())
         let controller = TestWindows.inspector(
-            loadInspection: { _ in }, readLive: { live }, markReady: {},
+            loadInspection: { _ in }, readLive: { live },
             openGeneralSettings: { opened.append("general") }, openInputMonitoringSettings: { opened.append("inputMonitoring") })
         defer { controller.close() }
         controller.performRemediation(.openInputMonitoringSettings)
@@ -301,11 +301,10 @@ final class WindowInspectorTests: XCTestCase {
         ], takenAt: Date())
         let live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         let controller = TestWindows.inspector(
             loadInspection: { $0(inspection) },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -325,13 +324,11 @@ final class WindowInspectorTests: XCTestCase {
     func testWindowShowsTwoColumnsAndConditionalActions() {
         var live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var loads = 0
-        var marks = 0
         let controller = TestWindows.inspector(
             loadInspection: { _ in loads += 1 },
             readLive: { live },
-            markReady: { marks += 1 },
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -353,7 +350,6 @@ final class WindowInspectorTests: XCTestCase {
         XCTAssertTrue(surface.fixHidden)
         XCTAssertEqual(surface.reason, "")
         XCTAssertEqual(loads, 0)
-        XCTAssertEqual(marks, 0)
 
         live.status = inspectorStatus(autoAvailable: false, inputObservation: "unavailable")
         controller.refreshLabels()
@@ -369,13 +365,11 @@ final class WindowInspectorTests: XCTestCase {
     func testControllerDropsOutOfOrderResultsAndRetriesAMovedSpace() {
         var live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [WindowID(1)],
-            status: inspectorStatus(), firstLaunchDone: false)
+            status: inspectorStatus())
         var completions: [((Inspection) -> Void)] = []
-        var marks = 0
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0) },
             readLive: { live },
-            markReady: { marks += 1; live.firstLaunchDone = true },
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -391,7 +385,6 @@ final class WindowInspectorTests: XCTestCase {
         completions[1](inspection(space: 1, trusted: true, apps: ["NewApp"], waitingID: 1))
         XCTAssertEqual(controller.visibleRows().map(\.eligibility), ["Waiting to Join"])
         XCTAssertEqual(controller.visibleRows().map(\.app), ["NewApp"])
-        XCTAssertEqual(marks, 1)
         let cell = controller.testingCell(column: "eligibility", row: 0)
         XCTAssertEqual(cell?.textColor, .labelColor)
         XCTAssertEqual(cell?.stringValue, "Waiting to Join")
@@ -399,7 +392,6 @@ final class WindowInspectorTests: XCTestCase {
         controller.refreshTargets()
         XCTAssertEqual(completions.count, 3)
         completions[2](inspection(space: 1, trusted: true, apps: ["Again"]))
-        XCTAssertEqual(marks, 1, "A later refresh must not save first-launch state again")
 
         live.spaceID = 2
         live.waiting = [WindowID(9)]
@@ -417,12 +409,11 @@ final class WindowInspectorTests: XCTestCase {
     func testControllerHoldsAStableMismatchInsteadOfSpinning() {
         let live = WindowInspectLive(
             spaceID: nil, trusted: true, spaceObservationAvailable: false, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var completions: [((Inspection) -> Void)] = []
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0) },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         controller.refreshTargets()
@@ -439,14 +430,13 @@ final class WindowInspectorTests: XCTestCase {
     func testShownLabelsReloadOnlyWhenSpaceOrTrustChanges() {
         var live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var loads = 0
         var access = 0
         var completions: [(Inspection) -> Void] = []
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0); loads += 1 },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: { access += 1 },
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -479,19 +469,16 @@ final class WindowInspectorTests: XCTestCase {
     func testRecoveredSpaceObservationReplacesAnUnavailableResult() {
         var live = WindowInspectLive(
             spaceID: nil, trusted: true, spaceObservationAvailable: false, waiting: [],
-            status: inspectorStatus(spaceObservation: false), firstLaunchDone: false)
+            status: inspectorStatus(spaceObservation: false))
         var completions: [(Inspection) -> Void] = []
-        var marks = 0
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0) },
             readLive: { live },
-            markReady: { marks += 1; live.firstLaunchDone = true },
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
         controller.refreshTargets()
         completions[0](inspection(space: nil, trusted: true, apps: [], spaceObservation: false))
-        XCTAssertEqual(marks, 0)
         XCTAssertEqual(controller.surface().emptyMessage, ReadyWindowController.unknownSpaceText)
         XCTAssertFalse(controller.surface().emptyMessage.contains("No windows"))
 
@@ -505,7 +492,6 @@ final class WindowInspectorTests: XCTestCase {
         XCTAssertEqual(completions.count, 3)
         completions[2](inspection(space: 3, trusted: true, apps: ["Now"], spaceObservation: true))
         XCTAssertEqual(controller.visibleRows().map(\.app), ["Now"])
-        XCTAssertEqual(marks, 1)
     }
 
     func testDetailSheetKeepsLongTextSelectableAndCloseIsDefault() {
@@ -561,12 +547,11 @@ final class WindowInspectorTests: XCTestCase {
     func testClosingDropsALateMismatchWithoutAnotherRead() {
         let live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var completions: [(Inspection) -> Void] = []
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0) },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         let window = controller.window
@@ -586,12 +571,11 @@ final class WindowInspectorTests: XCTestCase {
     func testPollTimerRunsOnlyBetweenShowAndClose() {
         let live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var loads = 0
         let controller = TestWindows.inspector(
             loadInspection: { _ in loads += 1 },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -615,12 +599,11 @@ final class WindowInspectorTests: XCTestCase {
     func testAResultRequestedBeforeCloseIsDroppedAfterReopening() {
         let live = WindowInspectLive(
             spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-            status: inspectorStatus(), firstLaunchDone: true)
+            status: inspectorStatus())
         var completions: [(Inspection) -> Void] = []
         let controller = TestWindows.inspector(
             loadInspection: { completions.append($0) },
             readLive: { live },
-            markReady: {},
             openGeneralSettings: {},
             openInputMonitoringSettings: {})
         defer { controller.close() }
@@ -745,9 +728,9 @@ private func inspection(space: UInt64?, trusted: Bool, apps: [String], waitingID
 final class WindowListOutlineTests: XCTestCase {
     private func controller(outlined: @escaping (WindowID?) -> Void) -> (ReadyWindowController, () -> [((Inspection) -> Void)]) {
         let live = WindowInspectLive(spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inspectorStatus(), firstLaunchDone: true)
+                                     status: inspectorStatus())
         var completions: [((Inspection) -> Void)] = []
-        let controller = TestWindows.inspector(loadInspection: { completions.append($0) }, readLive: { live }, markReady: {},
+        let controller = TestWindows.inspector(loadInspection: { completions.append($0) }, readLive: { live },
                                                openGeneralSettings: {}, outline: outlined)
         return (controller, { completions })
     }
@@ -930,7 +913,7 @@ final class WindowListOutlineTests: XCTestCase {
 /// Right-clicking a row offers "Don't Arrange This App", and "Add This Window Now" on a window waiting to join.
 final class WindowListRowMenuTests: XCTestCase {
     private var live = WindowInspectLive(spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [WindowID(7)],
-                                         status: inspectorStatus(), firstLaunchDone: true)
+                                         status: inspectorStatus())
     private var completions: [((Inspection) -> Void)] = []
     private var excludable: Set<String> = ["com.example.app4", "com.example.app7", "com.example.hung"]
     private var excluded: [String] = []
@@ -943,7 +926,7 @@ final class WindowListRowMenuTests: XCTestCase {
             exclude: { [unowned self] in excluded.append($0) },
             add: { [unowned self] in added.append($0); return addStarts })
         return TestWindows.inspector(loadInspection: { [unowned self] in completions.append($0) }, readLive: { [unowned self] in live },
-                                     markReady: {}, openGeneralSettings: {}, rowActions: actions)
+                                     openGeneralSettings: {}, rowActions: actions)
     }
 
     private func listed(_ ids: [UInt32], unresponsive: [String] = []) -> Inspection {
@@ -1067,14 +1050,14 @@ final class WindowListRowMenuTests: XCTestCase {
 /// The window list reads status and windows only when they can still be shown.
 final class WindowListReadCountTests: XCTestCase {
     private var live = WindowInspectLive(spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                         status: inspectorStatus(), firstLaunchDone: true)
+                                         status: inspectorStatus())
     private var reads = 0
     private var completions: [(Inspection) -> Void] = []
 
     private func controller() -> ReadyWindowController {
         TestWindows.inspector(loadInspection: { [unowned self] in completions.append($0) },
                               readLive: { [unowned self] in reads += 1; return live },
-                              markReady: {}, openGeneralSettings: {})
+                              openGeneralSettings: {})
     }
 
     /// Closed, a status change reads nothing; showing the list again shows the status as it is now.
@@ -1290,7 +1273,7 @@ final class WindowListQueuedReadTests: XCTestCase {
 
     private func listController(gate: WindowInspectGate, live: @escaping () -> WindowInspectLive) -> ReadyWindowController {
         let controller = ReadyWindowController(
-            loadInspection: ReadyWindowController.loader(coordinator, gate: gate), readLive: live, markReady: {},
+            loadInspection: ReadyWindowController.loader(coordinator, gate: gate), readLive: live,
             openGeneralSettings: {}, openInputMonitoringSettings: {}, outline: { _ in }, scrollerStyle: .overlay, inspectGate: gate)
         TestWindows.conceal(controller.window)
         return controller
@@ -1299,7 +1282,7 @@ final class WindowListQueuedReadTests: XCTestCase {
     /// Repeated refreshes, closing, reopening, and a permission change while the queue is busy.
     func testTheListSkipsReadsItNoLongerWants() {
         var live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inspectorStatus(), firstLaunchDone: true)
+                                     status: inspectorStatus())
         let controller = listController(gate: WindowInspectGate(), live: { live })
         defer { controller.close() }
 
@@ -1343,7 +1326,7 @@ final class WindowListQueuedReadTests: XCTestCase {
     /// A read already taking its snapshot is not interrupted; a newer read runs after it and only its result is shown.
     func testAReadUnderWayFinishesAndTheNewerOneIsShown() {
         let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inspectorStatus(), firstLaunchDone: true)
+                                     status: inspectorStatus())
         let controller = listController(gate: WindowInspectGate(), live: { live })
         defer { controller.close() }
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
@@ -1363,7 +1346,7 @@ final class WindowListQueuedReadTests: XCTestCase {
     /// Ordered out while its read waits on the queue: that read takes no snapshot. Shown again, one read runs and is shown.
     func testHidingSkipsAQueuedReadAndShowingRunsOne() {
         let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inspectorStatus(), firstLaunchDone: true)
+                                     status: inspectorStatus())
         let controller = listController(gate: WindowInspectGate(), live: { live })
         defer { controller.close() }
         XCTAssertEqual(snapshots {
@@ -1381,7 +1364,7 @@ final class WindowListQueuedReadTests: XCTestCase {
     func testStatusReadsWithTheCoordinatorsChangeReport() {
         var reads = 0
         let live = WindowInspectLive(spaceID: 7, trusted: true, spaceObservationAvailable: true, waiting: [],
-                                     status: inspectorStatus(), firstLaunchDone: true)
+                                     status: inspectorStatus())
         let controller = listController(gate: WindowInspectGate(), live: { reads += 1; return live })
         defer { controller.close() }
         coordinator.onChange = { [weak controller] in controller?.statusChanged() }

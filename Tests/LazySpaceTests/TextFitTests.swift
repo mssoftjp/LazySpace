@@ -146,6 +146,21 @@ final class TextFitTests: XCTestCase {
         return controller
     }
 
+    func testAccessSetupFitsInEveryLanguage() throws {
+        for language in Language.allCases {
+            Copy.language = language
+            for step in AccessStep.allCases where step != .complete {
+                let setup = AccessSetupController(step: { step }, action: { _ in XCTFail() }, onClose: {})
+                defer { setup.close() }
+                let content = try XCTUnwrap(setup.window?.contentView)
+                content.layoutSubtreeIfNeeded()
+                XCTAssertEqual(Self.clippedText(in: content), [], "\(language) \(step)")
+                XCTAssertLessThan(content.frame.height, 655)
+                XCTAssertEqual(Self.descendants(content).compactMap { $0 as? NSButton }.count, 1)
+            }
+        }
+    }
+
     func testSettingsTextFitsInEveryLanguage() throws {
         var found: [String] = []
         for language in Language.allCases {
@@ -182,6 +197,11 @@ final class TextFitTests: XCTestCase {
         }
         for language in Language.allCases {
             Copy.language = language
+            for step in AccessStep.allCases where step != .complete {
+                let setup = AccessSetupController(step: { step }, action: { _ in }, onClose: {})
+                defer { setup.close() }
+                try save(try XCTUnwrap(setup.window?.contentView), "\(language.rawValue)-access-\(step)")
+            }
             let controller = try settings()
             defer { controller.window?.orderOut(nil) }
             for pane in SettingsPane.allCases {
@@ -190,8 +210,8 @@ final class TextFitTests: XCTestCase {
             }
             let inspection = CLILayoutTests.inspection()
             let list = TestWindows.inspector(loadInspection: { $0(inspection) }, readLive: { WindowInspectLive(
-                spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status(), firstLaunchDone: true) },
-                markReady: {}, openGeneralSettings: {}, openInputMonitoringSettings: {})
+                spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status()) },
+                openGeneralSettings: {}, openInputMonitoringSettings: {})
             defer { list.close() }
             list.showWindow(nil)
             try save(try XCTUnwrap(list.window?.contentView), "\(language.rawValue)-window-list")
@@ -251,8 +271,8 @@ final class TextFitTests: XCTestCase {
             Copy.language = language
             let inspection = CLILayoutTests.inspection()
             let controller = TestWindows.inspector(loadInspection: { $0(inspection) }, readLive: { WindowInspectLive(
-                spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status(), firstLaunchDone: true) },
-                markReady: {}, openGeneralSettings: {}, openInputMonitoringSettings: {})
+                spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status()) },
+                openGeneralSettings: {}, openInputMonitoringSettings: {})
             defer { controller.close() }
             controller.showWindow(nil)
             let content = try XCTUnwrap(controller.window?.contentView)
@@ -289,8 +309,8 @@ final class TextFitTests: XCTestCase {
                 let inspection = Self.everyExclusion()
                 XCTAssertFalse(inspection.excluded.contains { $0.reason.isEmpty })
                 let controller = TestWindows.inspector(loadInspection: { $0(inspection) }, readLive: { WindowInspectLive(
-                    spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status(), firstLaunchDone: true) },
-                    markReady: {}, openGeneralSettings: {}, openInputMonitoringSettings: {}, scrollerStyle: scrollerStyle)
+                    spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status()) },
+                    openGeneralSettings: {}, openInputMonitoringSettings: {}, scrollerStyle: scrollerStyle)
                 defer { controller.close() }
                 controller.showWindow(nil)
                 // At the default width, tall enough that every row has a view.

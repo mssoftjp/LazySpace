@@ -10,7 +10,7 @@ final class StateStoreTests: XCTestCase {
         let store = StateStore(root: root)
         var original = PersistedState()
         original.paused = true
-        original.firstLaunchDone = true
+        original.arrangementStarted = true
         original.pausedSpaces = ["7"]
         original.floating = ["7": [WindowID(44)]]
         original.sessionKey = "same-session"
@@ -21,7 +21,7 @@ final class StateStoreTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: json).write(to: url)
         let loaded = store.load()
         XCTAssertTrue(loaded.paused)
-        XCTAssertTrue(loaded.firstLaunchDone)
+        XCTAssertEqual(loaded.arrangementStarted, true)
         XCTAssertEqual(loaded.pausedSpaces, ["7"])
         XCTAssertEqual(loaded.floating, original.floating)
         XCTAssertEqual(loaded.sessionKey, "same-session")
@@ -33,7 +33,7 @@ final class StateStoreTests: XCTestCase {
     func testStateRoundTripsAndRequiresReleaseFields() throws {
         var previous = PersistedState()
         previous.paused = true
-        previous.firstLaunchDone = true
+        previous.arrangementStarted = true
         previous.sessionKey = "current-session"
         previous.layouts["7"] = Layout(root: .leaf(WindowID(1)))
         previous.floating["7"] = [WindowID(2)]
@@ -44,7 +44,7 @@ final class StateStoreTests: XCTestCase {
         old.removeValue(forKey: "sessionKey")
         XCTAssertThrowsError(try JSONDecoder().decode(PersistedState.self, from: JSONSerialization.data(withJSONObject: old)))
         XCTAssertTrue(state.paused)
-        XCTAssertTrue(state.firstLaunchDone)
+        XCTAssertEqual(state.arrangementStarted, true)
         XCTAssertEqual(state.sessionKey, "current-session")
         XCTAssertEqual(state.layouts["7"], previous.layouts["7"])
         XCTAssertEqual(state.floating["7"], [WindowID(2)])

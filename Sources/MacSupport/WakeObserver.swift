@@ -45,7 +45,10 @@ public final class WakeObserver {
         get { loopLock.lock(); defer { loopLock.unlock() }; return _loopPasses }
     }
 
-    public init(onWake: @escaping (WindowID?) -> Void) {
+    private let permitted: () -> Bool
+
+    public init(permitted: @escaping () -> Bool = AXTrust.isTrusted, onWake: @escaping (WindowID?) -> Void) {
+        self.permitted = permitted
         self.onWake = onWake
     }
 
@@ -177,7 +180,7 @@ public final class WakeObserver {
 
     /// Main only. Detaches with the full desired set; attaches only apps whose retry is due.
     private func apply() {
-        guard AXTrust.isTrusted() else { return }
+        guard permitted() else { return }
         let desired = currentDesired()
         let now = Date()
         loopLock.lock()
@@ -285,7 +288,7 @@ public final class WakeObserver {
                 let wake = me.onWake
                 DispatchQueue.main.async { wake(announced) }
             }
-            guard AXObserverCreate(pid, callback, &created) == .success, let created else {
+            guard self?.permitted() == true, AXObserverCreate(pid, callback, &created) == .success, let created else {
                 DispatchQueue.main.async { self?.attachFailed(pid, loop: loop) }
                 return
             }
@@ -307,7 +310,7 @@ public final class WakeObserver {
             DispatchQueue.main.async {
                 guard let self else { return }
                 // An app that does not answer yet would otherwise keep an observer that never delivers anything; retry it later.
-                guard registered else { self.attachFailed(pid, loop: loop); return }
+                guard registered, self.permitted() else { self.attachFailed(pid, loop: loop); return }
                 defer { self.endAttach(pid) }
                 // If stopped, the run loop was replaced, or the app is no longer wanted while creating, do not add it.
                 guard self.observers[pid] == nil, self.currentLoop() === loop, self.currentDesired().contains(pid) else { return }

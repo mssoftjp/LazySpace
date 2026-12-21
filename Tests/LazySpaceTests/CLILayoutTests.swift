@@ -84,8 +84,8 @@ final class CLILayoutTests: XCTestCase {
             for (name, text) in Self.before[language.rawValue] ?? [:] {
                 var expected = text
                 if #available(macOS 27.3, *) {
-                    expected = expected.replacingOccurrences(of: "Device Control and Data Access: Granted", with: "System & App Protection Override: LazySpace allowed. Check individual apps.")
-                        .replacingOccurrences(of: "デバイスの制御とデータへのアクセス: 許可済み", with: "システムとアプリの保護の上書き: LazySpaceは許可済みです。アプリごとの許可も確認してください。")
+                    expected = expected.replacingOccurrences(of: "Device Control and Data Access: Granted", with: "System & App Protection Override: Granted")
+                        .replacingOccurrences(of: "デバイスの制御とデータへのアクセス: 許可済み", with: "システムとアプリの保護の上書き: 許可済み")
                 }
                 XCTAssertEqual(now[name], expected, "\(language.rawValue) \(name)")
             }

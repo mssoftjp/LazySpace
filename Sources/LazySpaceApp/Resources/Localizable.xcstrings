@@ -1,6 +1,1010 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "accessSetup.authenticate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klicke unten links auf „Umgehen der Schutzfunktionen für System und Apps erlauben“ und bestätige deine Identität auf dem Mac."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click Allow System & App Protection Override at the bottom left and authenticate on your Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa “Permitir anular las protecciones del sistema y las apps” abajo a la izquierda y autentícate en el Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquez sur « Permettre d’ignorer les protections du système et des apps » en bas à gauche et authentifiez-vous sur le Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左下の「システムとアプリの保護の上書きを許可」を押し、Macで認証します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽 하단에서 ‘‘시스템 및 앱 보호 기능 오버라이드’ 허용’을 클릭하고 Mac에서 인증하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clique em “Permitir Anulação da Proteção do Sistema e dos Apps” no canto inferior esquerdo e autentique-se no Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按左下角的“允许系统与App保护覆盖”，然后在Mac上认证。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一下左下角的「允許覆蓋系統與App防護」，然後在Mac上認證。"
+          }
+        }
+      }
+    },
+    "accessSetup.change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei einzeln erlaubten Apps kann macOS jedes Mal nachfragen. Die Anordnung bleibt aus. Für vollen Zugriff entferne nur den Eintrag für LazySpace und füge ihn mit „+“ erneut hinzu. Dabei gehen die einzelnen Freigaben verloren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per-app access can cause repeated prompts. Arrangement is off. To switch to full access, remove only the LazySpace entry and add it again with +. This removes its individual permissions."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso por app puede generar avisos repetidos. La organización está desactivada. Para cambiar al acceso total, elimina solo la entrada de LazySpace y vuelve a añadirla con +. Se perderán sus permisos individuales."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès par app peut entraîner des demandes répétées. L’organisation est désactivée. Pour passer à l’accès complet, supprimez uniquement LazySpace de la liste et ajoutez-le à nouveau avec +. Ses autorisations individuelles seront perdues."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "個別許可ではアプリごとに確認が出ることがあるため、整列を停止しています。全体許可に変更する場合は、LazySpaceの登録だけを削除し、「＋」から登録し直します。これまでの個別許可は失われます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱별 허용 시 확인 요청이 반복될 수 있어 정렬을 중단했습니다. 전체 접근으로 변경하려면 LazySpace 항목만 삭제한 후 ‘+’로 다시 추가하세요. 기존 개별 권한은 사라집니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso por app pode gerar pedidos repetidos. A organização está desativada. Para permitir acesso total, remova somente a entrada do LazySpace e adicione-a novamente com +. As permissões individuais serão perdidas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐个授权可能导致反复询问，排列已停止。如要改为完全访问，请仅移除LazySpace条目，然后用“+”重新添加。此前的单独授权将丢失。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "個別授權可能導致反覆詢問，排列已停止。若要改為完整取用，請只移除LazySpace項目，再用「+」重新加入。先前的個別授權將會遺失。"
+          }
+        }
+      }
+    },
+    "accessSetup.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lies alle fünf Punkte. Wenn du zustimmst, klicke rechts neben jedem auf „OK“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read all five items. If you agree, click OK to the right of each one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee los cinco puntos. Si estás de acuerdo, pulsa OK a la derecha de cada uno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lisez les cinq points. Si vous êtes d’accord, cliquez sur OK à droite de chacun."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容に同意する場合は、右端の「OK」を5つすべて押してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5개 항목을 읽고 동의하면 각 항목 오른쪽의 ‘확인’을 모두 클릭하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leia os cinco itens. Se concordar, clique em OK à direita de cada um."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阅读全部5项。如果同意，请点按每项右侧的“好”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閱讀全部5個項目。若同意，請按一下每項右側的「好」。"
+          }
+        }
+      }
+    },
+    "accessSetup.guide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einrichtung fortsetzen …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Setup…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar configuración…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poursuivre la configuration…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初回設定を続ける…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 계속하기…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar Configuração…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续设置…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續設定⋯"
+          }
+        }
+      }
+    },
+    "accessSetup.input" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während der Eingabe nicht anordnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avoid rearranging while you work"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evitar cambios mientras trabajas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éviter les déplacements en cours de saisie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作中の整列を防ぐ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 중 정렬 방지"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evitar mudanças durante o uso"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "避免在操作时排列窗口"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "避免在操作時排列視窗"
+          }
+        }
+      }
+    },
+    "accessSetup.inputHelp" : {
+      "comment" : "Arguments: 1 = `MacItem.inputMonitoring`.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiviere LazySpace unter „%@“ und kehre hierher zurück. LazySpace erkennt Maus- und Tastaturaktivität, speichert aber keinen eingegebenen Text."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on LazySpace in %@ and return here. LazySpace detects mouse and keyboard activity without recording what you type."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa LazySpace en “%@” y vuelve aquí. Se detecta la actividad del ratón y del teclado sin registrar lo que escribes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez LazySpace dans « %@ », puis revenez ici. LazySpace détecte l’activité de la souris et du clavier sans enregistrer le texte saisi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」でLazySpaceをオンにして、ここに戻ります。マウスやキーボードの操作を検知します。入力した文字は記録しません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘%@’에서 LazySpace를 켜고 여기로 돌아오세요. 마우스와 키보드 동작을 감지하며 입력 내용은 기록하지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative o LazySpace em “%@” e volte aqui. O LazySpace detecta atividade do mouse e teclado sem registrar o que você digita."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“%@”中打开LazySpace，然后返回这里。LazySpace会检测鼠标和键盘活动，不会记录输入的文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「%@」中開啟LazySpace，然後返回這裡。LazySpace會偵測滑鼠和鍵盤活動，不會記錄輸入的文字。"
+          }
+        }
+      }
+    },
+    "accessSetup.instructions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gehe in den Systemeinstellungen so vor:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow these steps in System Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue estos pasos en Ajustes del Sistema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Réglages Système, suivez ces étapes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システム設定で、次の順に操作してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 설정에서 다음 단계를 따르세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siga estas etapas nos Ajustes do Sistema."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在系统设置中按以下步骤操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在系統設定中依序操作。"
+          }
+        }
+      }
+    },
+    "accessSetup.limited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff auf alle Apps erforderlich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to all apps is required"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se necesita acceso a todas las apps"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès à toutes les apps est requis"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのアプリへの許可が必要です"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 앱에 대한 접근 필요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É necessário acesso a todos os apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要访问所有App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要取用所有App"
+          }
+        }
+      }
+    },
+    "accessSetup.override" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle „Schutzfunktionen des Systems umgehen“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Override System Protections."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige “Anular protecciones del sistema”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez « Ignorer les protections système »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「システム保護を上書き」を選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘시스템 보호 기능 오버라이드’를 선택하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha “Ignorar Proteções do Sistema”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“覆盖系统保护”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「覆蓋系統防護」。"
+          }
+        }
+      }
+    },
+    "accessSetup.privacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit erhält LazySpace volle Kontrolle über deinen Mac und Zugriff auf alle Daten. Die Anordnung beginnt erst, wenn du sie startest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This gives LazySpace full control of your Mac and access to all your data. Windows stay in place until you start arrangement."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace podrá controlar todo el Mac y acceder a todos tus datos. Las ventanas no se moverán hasta que inicies la organización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace pourra contrôler votre Mac et accéder à toutes vos données. Les fenêtres resteront en place jusqu’au démarrage de l’organisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この設定で、LazySpaceはMac全体を制御し、すべてのデータにアクセスできるようになります。「自動整列を始める」を押すまでウインドウは動きません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace가 Mac 전체를 제어하고 모든 데이터에 접근할 수 있습니다. 정렬을 시작하기 전에는 윈도우가 이동하지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O LazySpace terá controle total do Mac e acesso a todos os seus dados. As janelas só se moverão quando você iniciar a organização."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace将能完全控制Mac并访问所有数据。开始排列前不会移动窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace將能完全控制Mac並取用所有資料。開始排列前不會移動視窗。"
+          }
+        }
+      }
+    },
+    "accessSetup.ready" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Anordnung starten?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start automatic arrangement?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Iniciar la organización automática?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer l’organisation automatique ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動整列を始めますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 정렬을 시작할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar organização automática?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始自动排列？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始自動排列？"
+          }
+        }
+      }
+    },
+    "accessSetup.restart" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace neu starten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart LazySpace"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reiniciar LazySpace"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redémarrer LazySpace"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpaceを再起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace 재시동"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reiniciar LazySpace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新启动LazySpace"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動LazySpace"
+          }
+        }
+      }
+    },
+    "accessSetup.restartHelp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Zugriff ist erlaubt. Starte LazySpace neu, um die Eingabeerkennung erneut zu prüfen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access is granted. Restart LazySpace to check again whether it can detect input."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha concedido acceso. Reinicia LazySpace para volver a comprobar si detecta la actividad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès est autorisé. Redémarrez LazySpace pour vérifier à nouveau la détection des saisies."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可を確認しました。操作中かどうかをまだ検知できないため、LazySpaceを再起動してもう一度確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근이 허용되었습니다. LazySpace를 재시동하여 입력을 감지할 수 있는지 다시 확인하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acesso permitido. Reinicie o LazySpace para verificar novamente se ele detecta a atividade."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已获授权。请重新启动LazySpace，再次检查能否检测输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取得授權。請重新啟動LazySpace，再次檢查能否偵測輸入。"
+          }
+        }
+      }
+    },
+    "accessSetup.select" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klicke auf „+“ und wähle LazySpace.app unter „Zuletzt angefordert“. Falls ein Dateidialog erscheint, wähle LazySpace.app unter „Programme“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click + and select LazySpace.app under Recently Requested. If a file picker opens, choose LazySpace.app in Applications."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa + y elige LazySpace.app en “Solicitudes recientes”. Si se abre un selector de archivos, elige LazySpace.app en Aplicaciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquez sur + et sélectionnez LazySpace.app sous « Demande récente ». Si une fenêtre de sélection s’ouvre, choisissez LazySpace.app dans Applications."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「＋」を押し、「最近の要求」からLazySpace.appを選びます。ファイル選択画面が開いたら「アプリケーション」から選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘+’를 클릭하고 ‘최근 요청’에서 LazySpace.app을 선택하세요. 파일 선택 창이 열리면 응용 프로그램에서 LazySpace.app을 선택하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clique em + e escolha LazySpace.app em “Solicitações recentes”. Se aparecer uma janela de seleção, escolha LazySpace.app em Aplicativos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按“+”，在“最近请求”下选择LazySpace.app。如果出现文件选择窗口，请从“应用程序”中选择LazySpace.app。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一下「+」，在「最近要求」下選取LazySpace.app。若出現檔案選擇視窗，請從「應用程式」中選取LazySpace.app。"
+          }
+        }
+      }
+    },
+    "accessSetup.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Anordnung starten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Automatic Arrangement"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar organización automática"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer l’organisation automatique"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動整列を始める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 정렬 시작"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar Organização Automática"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始自动排列"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始自動排列"
+          }
+        }
+      }
+    },
+    "accessSetup.startHelp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenster in diesem Space ändern ihre Position und Größe. Über das LazySpace-Menü kannst du pausieren oder Einstellungen ändern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eligible windows in this Space will move and resize. Use LazySpace in the menu bar to pause or change settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las ventanas compatibles de este espacio cambiarán de posición y tamaño. Puedes pausar o cambiar los ajustes desde la barra de menús."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fenêtres concernées de cet espace changeront de position et de taille. Utilisez LazySpace dans la barre des menus pour suspendre ou modifier les réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始すると、今の操作スペースにある対象ウインドウの位置と大きさが変わります。設定や一時停止はメニューバーのLazySpaceから行えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 Spaces의 대상 윈도우 위치와 크기가 변경됩니다. 메뉴 막대의 LazySpace에서 일시 정지하거나 설정을 변경할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As janelas compatíveis deste Space mudarão de posição e tamanho. Use o LazySpace na barra de menus para pausar ou alterar os ajustes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前空间中符合条件的窗口将改变位置和大小。可在菜单栏的LazySpace中暂停或更改设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前空間中符合條件的視窗將變更位置和大小。可在選單列的LazySpace中暫停或更改設定。"
+          }
+        }
+      }
+    },
+    "accessSetup.welcome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenster automatisch anordnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrange windows automatically"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organizar ventanas automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organiser les fenêtres automatiquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウを自動で整列"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우 자동 정렬"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organizar janelas automaticamente"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动排列窗口"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動排列視窗"
+          }
+        }
+      }
+    },
     "actionPictogram.addsOneWaitingWindowTo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5263,65 +6267,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在所有空間暫停"
-          }
-        }
-      }
-    },
-    "cli.processGranted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace zugelassen. Prüfe die einzelnen Apps."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace allowed. Check individual apps."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace tiene acceso. Revisa cada app."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace est autorisé. Vérifiez chaque app."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpaceは許可済みです。アプリごとの許可も確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace가 허용되었습니다. 앱별 권한을 확인하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace tem acesso. Confira cada app."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已允许LazySpace。请检查各个App的权限。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已允許LazySpace。請檢查各個App的權限。"
           }
         }
       }
@@ -23244,66 +24189,6 @@
         }
       }
     },
-    "editCommands.accessibilityTitle" : {
-      "comment" : "Arguments: 1 = `AccessPane.name()`.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace unter „%@“ erlauben …"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow LazySpace in %@…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Permitir LazySpace en “%@”…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autoriser LazySpace dans « %@ »…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%@」でLazySpaceを許可…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‘%@’에서 LazySpace 허용…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Permitir o LazySpace em “%@”…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“%@”中允许LazySpace…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在「%@」中允許LazySpace⋯"
-          }
-        }
-      }
-    },
     "editCommands.addOneWaitingWindow" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29221,65 +30106,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未知的狀態"
-          }
-        }
-      }
-    },
-    "introduction.appAccess" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prüfe die Zugriffsrechte für jede App in den LazySpace-Einstellungen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check access for each app in LazySpace settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisa el acceso de cada app en los ajustes de LazySpace."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérifiez les autorisations de chaque app dans les réglages de LazySpace."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリごとの許可はLazySpaceの設定から確認できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LazySpace 설정에서 앱별 권한을 확인하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confira o acesso de cada app nos ajustes do LazySpace."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可从LazySpace设置检查各个App的权限。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可從LazySpace設定檢查各個App的權限。"
           }
         }
       }

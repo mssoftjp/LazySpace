@@ -448,7 +448,7 @@ public final class SpaceControl {
         // Start reading the copy of the front app on the creating (main) thread; notifications update it, and the operations queue reads it under a lock.
         _ = FrontmostApplication.shared
         self.init(spaces: spaces, inputCount: { input.count }, inputAvailable: { input.mode == .mouseAndKeyboard },
-                  inputMonitoringOff: { AXIsProcessTrusted() && !CGPreflightListenEventAccess() },
+                  inputMonitoringOff: { AXTrust.isTrusted() && !CGPreflightListenEventAccess() },
                   postingAvailable: { CGPreflightPostEventAccess() },
                   hotkey: { PrivateSymbols.symbolicHotKey($0) },
                   commandConflicts: { code, flags in input.matchesCommand(keyCode: Int64(code), flags: flags) },

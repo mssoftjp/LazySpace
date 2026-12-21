@@ -39,14 +39,13 @@ enum TestWindows {
 
     static func inspector(loadInspection: @escaping (@escaping (Inspection) -> Void) -> Void,
                           readLive: @escaping () -> WindowInspectLive,
-                          markReady: @escaping () -> Void,
                           openGeneralSettings: @escaping () -> Void,
                           openInputMonitoringSettings: @escaping () -> Void = {},
                           outline: @escaping (WindowID?) -> Void = { _ in },
                           rowActions: ReadyWindowController.RowActions = .init(),
                           scrollerStyle: NSScroller.Style = .overlay) -> ReadyWindowController {
         let controller = ReadyWindowController(
-            loadInspection: loadInspection, readLive: readLive, markReady: markReady,
+            loadInspection: loadInspection, readLive: readLive,
             openGeneralSettings: openGeneralSettings, openInputMonitoringSettings: openInputMonitoringSettings,
             outline: outline, rowActions: rowActions, scrollerStyle: scrollerStyle)
         conceal(controller.window)

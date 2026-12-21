@@ -14,7 +14,8 @@ struct PersistedState: Codable {
     var floating: [String: [WindowID]] = [:]
     /// Zoomed window per Space.
     var zoomed: [String: WindowID] = [:]
-    var firstLaunchDone: Bool = false
+    /// Only an explicit Start is persisted. Missing or revoked access leaves setup pending.
+    var arrangementStarted: Bool?
     /// Launch time and user name. If they differ, window IDs are not trusted.
     var sessionKey: String = ""
     /// Measured sizes within the login session. Window IDs are invalid after logging in again.

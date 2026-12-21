@@ -35,12 +35,29 @@ sudo ln -s /Applications/LazySpace.app/Contents/Resources/bin/lazyspace /usr/loc
 
 ## Getting started
 
-1. Open LazySpace. Its icon appears in the menu bar.
-2. On macOS 27.3 or later, go to System Settings › Privacy & Security › **System & App Protection Override**. Select LazySpace and use **Choose Apps** to allow only the apps you want to arrange. On 27.0–27.2, turn on LazySpace in **Device Control and Data Access**.
-   At first launch, click **Open System Settings…** in Settings › General. If the pane does not open, follow the path above. You can return via **Check Windows…** › **Show Fix…** › **Open General Settings** when access is missing. On macOS 27.3 or later, with **Ask First**, macOS may prompt before control begins. Look for the activity indicator in the menu bar. If only one app fails to move, check its individual access. Keep existing grants in place.
-3. With access on, a short introduction opens once: arranging, resizing, swapping, the shortcut list, the menu bar, and **Check Windows…**. The shortcut list appears in the introduction only when LazySpace can detect held modifiers and the list is enabled. Close it whenever you like; Settings › **About** › **Show Introduction…** opens it again. Previewing it in Settings before granting access leaves setup pending. If automatic arrangement cannot start yet (for example, with Stage Manager on), **Check Windows…** opens instead and shows what to change, and the introduction waits for a later launch. After updating from an earlier version, the introduction opens once too.
-4. Go to a Space and keep working. After you stay there for about a second without input, LazySpace tiles its windows. A single window fills the work area (the screen minus the menu bar and Dock).
-5. Open more windows. Each one joins beside the window you were using. When there is not enough room to tile them all, they overlap just enough to fit, with the window you are using in front, until there is room again. With three or more, a window you are not using can end up hidden behind the others; focus it with `⌥H` or `⌥L` and send it to another desktop with `⌥⇧1`–`⌥⇧9`.
+LazySpace needs permission to move and resize windows in other apps. Follow these steps when adding LazySpace for the first time on macOS 27.3 or later.
+
+1. Open LazySpace and click **Open System Settings…** in the setup window.
+2. Go to Privacy & Security › **System & App Protection Override**. Click **+** and select LazySpace.app under **Recently Requested**. If a file picker opens, choose LazySpace.app from Applications.
+3. To arrange windows across all apps, choose **Override System Protections**. This gives LazySpace full control of your Mac and access to all your data.
+4. If you agree to all five items, **click OK to the right of each one.**
+5. Click **Allow System & App Protection Override** at the bottom left and authenticate on your Mac.
+
+**What are the five items for?** macOS explains what this permission allows an app to do. You cannot grant these capabilities individually, including access to photos or browsing history. If you disagree, click **Cancel**. See [Apple’s explanation](https://support.apple.com/en-us/149699).
+
+With **Choose Apps**, macOS may prompt for each app, so LazySpace keeps observation and arrangement off. To switch to full access, remove only the LazySpace entry and repeat from step 2. This discards its individual grants.
+
+**On macOS 27.0–27.2**, after step 1, turn on LazySpace in **Device Control and Data Access**.
+
+### After granting access
+
+Confirm the first start after updating, too. Subsequent launches skip setup while access remains valid. Existing pauses and per-Space settings are preserved.
+
+Return to LazySpace. If prompted, click **Restart LazySpace**. If the guide asks for Input Monitoring, turn on LazySpace there. To reopen the guide, choose **Continue Setup…** in the menu bar.
+
+1. Click **Start Automatic Arrangement**. Window positions and sizes in this Space can change. For a tour, choose Settings › **About** › **Show Introduction…**.
+2. Go to a Space and keep working. After you stay there for about a second without input, LazySpace tiles its windows. A single window fills the work area (the screen minus the menu bar and Dock).
+3. Open more windows. Each one joins beside the window you were using. When there is not enough room to tile them all, they overlap just enough to fit, with the window you are using in front, until there is room again. With three or more, a window you are not using can end up hidden behind the others; focus it with `⌥H` or `⌥L` and send it to another desktop with `⌥⇧1`–`⌥⇧9`.
 
 If a Space should be left alone, uncheck **Automatically Arrange This Space** in the menu bar while you are on it. If an app should never be tiled, add it in Settings › Apps.
 

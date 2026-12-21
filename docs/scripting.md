@@ -112,7 +112,7 @@ A `standard` window on the `current` Space can still be excluded: by a rule in t
 
 | Cause | Meaning |
 |---|---|
-| `accessibility` | Accessibility access is not granted (`trusted` is false). |
+| `accessibility` | Full access or the explicit setup start is missing (`trusted` is false). |
 | `spaceObservation` | LazySpace cannot detect Spaces on this Mac (`spaceObservation` is false). |
 | `inputMonitoring` | LazySpace is listed in Input Monitoring and turned off, so it cannot observe keyboard and mouse input. |
 | `inputObservation` | LazySpace cannot observe keyboard and mouse input for another reason. It tries again every few seconds. |
@@ -239,7 +239,7 @@ The change was not started, and nothing was changed.
 |---|---|
 | `operations-or-mouse` | An operation is running or queued, or a mouse interaction is being handled. |
 | `space-unavailable` | The current Space could not be read, or it changed during the observation. |
-| `accessibility-unavailable` | Accessibility access is not granted. |
+| `accessibility-unavailable` | Full access or the explicit setup start is missing. |
 | `input` | The user pressed a key or used the mouse within the quiet interval. |
 | `arrival` | The current Space was entered less than a second ago. |
 | `deferred` | Handling of a window that opened or closed is deferred or waiting to be retried. |

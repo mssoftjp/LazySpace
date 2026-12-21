@@ -2,22 +2,14 @@ import AppKit
 import Copy
 import Settings
 
-/// What opens at launch with access, or when access is first granted on a first launch. Settings › General opens apart from
-/// this while access is missing.
+/// An explicit window-list request takes precedence over the launch guide.
 enum LaunchWindow: Equatable {
-    case none, windowList, introduction
+    case none, windowList, accessSetup
 
-    /// The introduction, once, whenever automatic arrangement can start (Pause and a Space's own switch do not stop it);
-    /// otherwise the window list on a first launch or while manual arrangement is unavailable, as before. `--ready` always
-    /// opens the window list.
-    static func decide(trusted: Bool, manualAvailable: Bool, autoAvailable: Bool, firstLaunchDone: Bool,
-                       introductionSeen: Bool, readyRequested: Bool) -> LaunchWindow {
+    static func decide(trusted: Bool, manualAvailable: Bool, arrangementStarted: Bool, readyRequested: Bool) -> LaunchWindow {
         if readyRequested { return .windowList }
-        guard trusted else { return .none }
-        if !manualAvailable { return .windowList }
-        if !introductionSeen, autoAvailable { return .introduction }
-        if !firstLaunchDone { return .windowList }
-        return .none
+        if !arrangementStarted || !trusted { return .accessSetup }
+        return manualAvailable ? .none : .windowList
     }
 }
 
@@ -35,8 +27,7 @@ enum IntroductionSlides {
     /// The slides for this configuration, fixed when the introduction opens. The shortcut slide is there only while the
     /// shortcut list is enabled and the app can detect a main shortcut’s held modifiers.
     static func make(config: Config, monitorsModifiers: Bool = true) -> [IntroductionSlide] {
-        var arrange = L(.introductionArrangeBody)
-        if AccessPane.supportsAppSelection { arrange += Copy.sentenceSeparator + L(.introductionAppAccess) }
+        let arrange = L(.introductionArrangeBody)
         var slides = [
             IntroductionSlide(kind: .arrange, heading: L(.introductionArrangeHeading), body: arrange),
             IntroductionSlide(kind: .resize, heading: L(.introductionResizeHeading), body: L(.introductionResizeBody)),
@@ -64,27 +55,6 @@ enum IntroductionSlides {
     }
 }
 
-/// Whether the introduction was seen, kept in the app's preferences apart from the saved state's `firstLaunchDone`: the
-/// state falls back to empty when it cannot be decoded, so a new field there could wipe the layouts.
-enum IntroductionRecord {
-    static let seenKey = "IntroductionSeen"
-
-    static func seen(in preferences: UserDefaults) -> Bool { preferences.bool(forKey: seenKey) }
-
-    /// A preview from Settings records the introduction as seen without dismissing first-launch setup.
-    static func window(config: Config, monitorsModifiers: Bool, preferences: UserDefaults, reduceMotion: Bool,
-                       atLaunch: Bool, markFirstLaunchDone: @escaping () -> Void, onClose: @escaping () -> Void) -> IntroductionWindowController {
-        let controller = IntroductionWindowController(slides: IntroductionSlides.make(config: config, monitorsModifiers: monitorsModifiers),
-                                                      reduceMotion: reduceMotion) {
-            preferences.set(true, forKey: seenKey)
-            onClose()
-        }
-        controller.markFirstLaunchDone = markFirstLaunchDone
-        if atLaunch { controller.adoptForLaunch() }
-        return controller
-    }
-}
-
 /// Pages with Back and Next (Done on the last), ← and →, Return, Esc, and ⌘W. One size for every language and slide. Closing
 /// it opens nothing else.
 final class IntroductionWindowController: NSWindowController, NSWindowDelegate {
@@ -101,11 +71,6 @@ final class IntroductionWindowController: NSWindowController, NSWindowDelegate {
     private let bodyText = NSTextField(wrappingLabelWithString: "")
     private let reduceMotion: Bool
     private let onClose: () -> Void
-    fileprivate var markFirstLaunchDone: (() -> Void)?
-    private var completesFirstLaunch = false
-
-    /// Permission can arrive while the Settings preview is still open.
-    func adoptForLaunch() { completesFirstLaunch = true }
     private var timer: Timer?
 
     var headingText: String { heading.stringValue }
@@ -214,7 +179,6 @@ final class IntroductionWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
-        if completesFirstLaunch { markFirstLaunchDone?() }
         onClose()
     }
 }

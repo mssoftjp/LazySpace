@@ -271,7 +271,7 @@ enum StatusMenuCopy {
     }
 
     static var configErrorTitle: String { L(.editCommandsConfigErrorTitle) }
-    static var accessibilityTitle: String { L(.editCommandsAccessibilityTitle(AccessPane.name())) }
+    static var accessibilityTitle: String { L(.accessSetupGuide) }
     static var emptySpace: String { "—" }
     static var unknownSpaceContents: String { L(.editCommandsUnknownSpaceContents) }
     static var fullScreenNote: String { L(.cliFullScreen) }

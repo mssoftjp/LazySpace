@@ -158,7 +158,7 @@ final class SurfaceCopyTests: XCTestCase {
         XCTAssertEqual(StatusMenuCopy.topEntries(status: paused, spaceCount: 3, modeCount: 2).map(\.kind), [.globalPause, .settings, .status, .quit])
         if #available(macOS 27.3, *) {
             XCTAssertEqual(AccessPane.name(), "System & App Protection Override")
-            XCTAssertTrue(SettingsCopy.accessHelp.contains("Choose Apps"))
+            XCTAssertTrue(SettingsCopy.accessHelp.contains("all apps"))
         } else {
             XCTAssertEqual(AccessPane.name(), "Device Control and Data Access")
         }
@@ -170,7 +170,7 @@ final class SurfaceCopyTests: XCTestCase {
         untrusted.trusted = false
         let blocked = StatusMenuCopy.topEntries(status: untrusted, spaceCount: 1, modeCount: 1)
         XCTAssertEqual(blocked.first?.kind, .accessibility)
-        XCTAssertEqual(blocked.first?.title, "Allow LazySpace in \(AccessPane.name())…")
+        XCTAssertEqual(blocked.first?.title, "Continue Setup…")
         paused.trusted = false
         XCTAssertEqual(StatusMenuCopy.topEntries(status: paused, spaceCount: 3, modeCount: 2).map(\.kind), [.accessibility, .globalPause, .settings, .status, .quit])
         // While the configuration file cannot be applied, its entry comes right after the permission entry (even while paused).

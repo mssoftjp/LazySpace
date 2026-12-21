@@ -3,7 +3,21 @@ import ApplicationServices
 import Foundation
 
 public enum AXTrust {
-    public static func isTrusted() -> Bool { AXIsProcessTrusted() }
+    public enum Scope { case none, limited, all }
+
+    /// Process trust alone can include Ask First. Query the all-app target without touching any other app.
+    public static func isTrusted() -> Bool {
+        if #available(macOS 27.3, *) {
+            let options = [kAXTrustedCheckOptionTargetBundleIdentifier as String: kAXTrustedCheckTargetAllApplications] as CFDictionary
+            return AXIsProcessTrustedWithOptions(options)
+        }
+        return AXIsProcessTrusted()
+    }
+
+    public static func scope() -> Scope {
+        if isTrusted() { return .all }
+        return AXIsProcessTrusted() ? .limited : .none
+    }
 
     /// Requests the system permission dialog. The click result and actual usability are checked separately.
     public static func requestPrompt() {
@@ -22,6 +36,34 @@ public enum AXTrust {
     /// Privacy & Security › Input Monitoring.
     public static func openInputMonitoringSettings() {
         NSWorkspace.shared.open(inputMonitoringSettingsURL)
+    }
+}
+
+/// A setup hold shared by the coordinator, window queries and background observer.
+public final class WindowAccess {
+    private let lock = NSLock()
+    private var started: Bool
+    public let scope: () -> AXTrust.Scope
+
+    public init(started: Bool, scope: @escaping () -> AXTrust.Scope = AXTrust.scope) {
+        self.started = started
+        self.scope = scope
+    }
+
+    public var allowed: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return started && scope() == .all
+    }
+
+    public func start() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        started = scope() == .all
+        return started
+    }
+
+    public func stop() {
+        lock.lock(); defer { lock.unlock() }
+        started = false
     }
 }
 

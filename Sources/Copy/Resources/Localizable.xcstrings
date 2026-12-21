@@ -8,55 +8,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wähle LazySpace unter Datenschutz & Sicherheit › %@. Erlaube unter „Apps“ nur die gewünschten Apps."
+            "value" : "Öffne die Einrichtung von LazySpace und erlaube unter „%@“ den Zugriff auf alle Apps."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select LazySpace in Privacy & Security › %@. Use Choose Apps to allow only the apps you want to arrange."
+            "value" : "Continue setup in LazySpace and allow access to all apps in %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selecciona LazySpace en Privacidad y seguridad › %@. Usa “Seleccionar apps” para permitir solo las apps que quieras organizar."
+            "value" : "Continúa la configuración de LazySpace y permite el acceso a todas las apps en “%@”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sélectionnez LazySpace dans Confidentialité et sécurité › %@. Utilisez « Choisir des apps » pour autoriser uniquement les apps à organiser."
+            "value" : "Reprenez la configuration de LazySpace et autorisez l’accès à toutes les apps dans « %@ »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プライバシーとセキュリティ › %@でLazySpaceを選び、「アプリを選択」で整列したいアプリだけを許可します。"
+            "value" : "LazySpaceの初回設定を続け、「%@」ですべてのアプリへのアクセスを許可してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "개인정보 보호 및 보안 › %@에서 LazySpace를 선택하고 ‘앱 선택’에서 정렬할 앱만 허용하세요."
+            "value" : "LazySpace 설정을 계속하고 ‘%@’에서 모든 앱에 대한 접근을 허용하세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selecione LazySpace em Privacidade e Segurança › %@. Use “Escolher Apps” para permitir apenas os apps que deseja organizar."
+            "value" : "Continue a configuração do LazySpace e permita o acesso a todos os apps em “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在隐私与安全 › %@中选择LazySpace，然后通过“选取App”仅允许要排列的App。"
+            "value" : "继续设置LazySpace，在“%@”中允许访问所有App。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在隱私權與安全性 › %@中選擇LazySpace，然後透過「選擇App」只允許要排列的App。"
+            "value" : "繼續設定LazySpace，在「%@」中允許取用所有App。"
           }
         }
       }

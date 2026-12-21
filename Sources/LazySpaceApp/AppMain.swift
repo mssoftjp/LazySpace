@@ -8,9 +8,18 @@ public enum AppMain {
     public static func run() {
         // CLI: sends commands to the running app through the same operation path. Without the app, nothing moves.
         // Called as `lazyspace` (the symlink) without arguments, it prints usage.
-        let argv = Array(CommandLine.arguments.dropFirst())
+        var argv = Array(CommandLine.arguments.dropFirst())
         // The executable is LazySpace; called as lowercase lazyspace (the symlink), it acts as the CLI.
         let invokedAsCLI = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == "lazyspace"
+
+        if !invokedAsCLI && argv == ["--relaunch"] {
+            argv = []
+            // The old instance releases its lock at termination. Never bypass the normal single-instance check.
+            let deadline = Date().addingTimeInterval(8)
+            while ControlCredential.instanceLockIsHeld(root: StateStore.defaultRoot), Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
 
         func write(_ text: String, to handle: FileHandle = .standardOutput) {
             handle.write((text.hasSuffix("\n") ? text : text + "\n").data(using: .utf8)!)

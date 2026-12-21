@@ -20,9 +20,15 @@ brew install --cask mssoftjp/tap/lazyspace
 
 Or download the DMG from [Releases](https://github.com/mssoftjp/LazySpace/releases) and drag LazySpace.app to Applications.
 
-1. Open LazySpace. Its icon appears in the menu bar.
-2. On macOS 27.3 or later, go to System Settings › Privacy & Security › **System & App Protection Override**. Select LazySpace and use **Choose Apps** to allow only the apps you want to arrange. On 27.0–27.2, turn on LazySpace in **Device Control and Data Access**.
-3. That is all. Go back to what you were doing.
+1. Open LazySpace and click **Open System Settings…** in the setup window.
+2. On macOS 27.3 or later, click **+** in **System & App Protection Override** and select LazySpace.app under **Recently Requested**. If a file picker opens, choose LazySpace.app from Applications.
+3. To arrange windows across all apps, choose **Override System Protections**. This gives LazySpace full control of your Mac and access to all your data.
+4. If you agree to all five items, **click OK to the right of each one.**
+5. Click **Allow System & App Protection Override** at the bottom left and authenticate on your Mac.
+
+On macOS 27.0–27.2, after step 1, turn on LazySpace in **Device Control and Data Access**.
+
+Return to LazySpace. If prompted, click **Restart LazySpace**. Click **Start Automatic Arrangement** to tile windows in the current Space. Per-app access alone cannot start arrangement.
 
 LazySpace needs macOS 27 or later and Apple Silicon. To build it yourself, see [Build from source](docs/guide.md#build-from-source).
 

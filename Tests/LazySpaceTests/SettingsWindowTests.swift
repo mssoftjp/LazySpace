@@ -41,8 +41,8 @@ final class SettingsWindowTests: XCTestCase {
         controller = TestWindows.settings(coordinator: coordinator, preferences: preferences)
         controller.showWindow(nil)
         let inspector = TestWindows.inspector(loadInspection: { _ in }, readLive: { WindowInspectLive(
-            spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status(), firstLaunchDone: true) },
-            markReady: {}, openGeneralSettings: {}, openInputMonitoringSettings: {})
+            spaceID: 1, trusted: true, spaceObservationAvailable: true, waiting: [], status: self.coordinator.status()) },
+            openGeneralSettings: {}, openInputMonitoringSettings: {})
         defer { inspector.close() }
         inspector.showWindow(nil)
         for window in [controller.window, inspector.window].compactMap({ $0 }) {

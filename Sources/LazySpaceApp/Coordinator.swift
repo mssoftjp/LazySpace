@@ -689,6 +689,9 @@ final class Coordinator {
     private var regionSeenFront: Set<WindowID> = []
     /// Permission last read. Read at launch, then touched only on the operations queue.
     private var lastTrusted: Bool
+    private let access: WindowAccess?
+    private let fullAtLaunch: Bool
+    private var lastScope: AXTrust.Scope?
     /// Focus border position (CGWindowList bounds, top-left origin); nil means not drawn. Called on the main thread only when it changes.
     var onFocusFrame: ((CGRect?) -> Void)?
     /// The front window whose automatic start was tried on this arrival and the windows it tried to arrange; not retried while the same pair remains.
@@ -759,7 +762,7 @@ final class Coordinator {
     }
 
     private convenience init() {
-        self.init(system: MacWindowSystem(), store: StateStore(), startServices: true)
+        self.init(system: MacWindowSystem(access: WindowAccess(started: false)), store: StateStore(), startServices: true)
     }
 
     /// Tests replace the OS write path and storage and start neither input observation, configuration, nor the automatic loop.
@@ -769,6 +772,20 @@ final class Coordinator {
          takeOverview: @escaping () -> SpaceOverview? = { SpaceOverview.take() },
          takeInventory: @escaping () -> AppWindowInventory? = { AppWindowInventory.take() }) {
         self.system = system
+        state = store.load()
+        let access = (system as? MacWindowSystem)?.access
+        self.access = access
+        lastScope = access?.scope()
+        fullAtLaunch = lastScope == .all
+        if let access {
+            if state.arrangementStarted != true || !access.start() {
+                access.stop()
+                if state.arrangementStarted != nil {
+                    state.arrangementStarted = nil
+                    store.save(state)
+                }
+            }
+        }
         lastTrusted = system.axTrusted
         everTrusted = lastTrusted
         self.knowledge = knowledge
@@ -779,7 +796,6 @@ final class Coordinator {
         self.takeInventory = takeInventory
         queue.setSpecific(key: queueToken, value: 1)
         lastCompletedMouseDrags = system.input.completedMouseDrags
-        state = store.load()
         control = OperationControl(paused: state.paused)
         servicesStarted = startServices
         // What changed while LazySpace was not running (windows moved, the display setup) is unknown: every saved layout is fit again, as after a display change.
@@ -788,7 +804,7 @@ final class Coordinator {
             knowledge.restore(Self.sizeFacts(state.sizeFacts), observedAt: Date())
             return
         }
-        _ = system.input.start()
+        if lastTrusted { _ = system.input.start() }
         spaceControl = SpaceControl(input: system.input)
         // Direct-path activation uses AX elements obtained while the window was visible (the same path as `focus`).
         // The result of raise's queued activation (the requested pid, or none) is passed on because SpaceControl waits for it when jumping to an intermediate Space.
@@ -805,18 +821,16 @@ final class Coordinator {
         knowledge.restore(Self.sizeFacts(state.sizeFacts), observedAt: Date())
         reloadConfig(source: "launch")
         lastConfigFingerprint = configFingerprint()
-        startAutoLoop()
         // Observe at a short interval from the moment a drag is released (not waiting for the next regular cycle).
         system.input.onLeftMouseUp = { [weak self] in self?.wakeFromAX() }
-        DispatchQueue.main.async { [self] in
-            let observer = WakeObserver { [weak self] id in
-                if let id { self?.noteAnnouncedWindow(id) }
-                self?.wakeFromAX()
-            }
-            observer.start()
-            wake = observer
-            geometryQuiet = { [weak observer] pids, since in observer?.geometryQuiet(pids: pids, since: since) }
+        let observer = WakeObserver(permitted: { system.axTrusted }) { [weak self] id in
+            if let id { self?.noteAnnouncedWindow(id) }
+            self?.wakeFromAX()
         }
+        wake = observer
+        geometryQuiet = { [weak observer] pids, since in observer?.geometryQuiet(pids: pids, since: since) }
+        if lastTrusted { DispatchQueue.main.async { observer.start() } }
+        startAutoLoop()
     }
 
     // MARK: - Config
@@ -3634,8 +3648,26 @@ final class Coordinator {
         return nil
     }
 
-    func markFirstLaunchDone() {
-        lock.lock(); state.firstLaunchDone = true; store.save(state); lock.unlock()
+    var setupPending: Bool { access != nil && !system.axTrusted }
+
+    var setupStep: AccessStep {
+        guard let access else { return .complete }
+        let scope = access.scope()
+        let started = access.allowed
+        return AccessStep.resolve(scope: scope, fullAtLaunch: fullAtLaunch,
+                                  listening: scope == .all && !started && system.listenAccessGranted, started: started)
+    }
+
+    /// Opening a preview or a window list must never release the setup hold.
+    func completeSetup() -> Bool {
+        guard setupStep == .start, let access else { return false }
+        lock.lock()
+        guard access.start() else { lock.unlock(); return false }
+        state.arrangementStarted = true
+        store.save(state)
+        lock.unlock()
+        checkTrust()
+        return true
     }
 
     // MARK: - Accessibility
@@ -3647,9 +3679,24 @@ final class Coordinator {
 
     /// Reports permission changes to the UI. Revoked: stop input observation; restored: recreate it.
     private func observeTrust() {
+        let scope = access?.scope()
+        let changed = scope != lastScope
+        lastScope = scope
+        if let access, scope != .all {
+            lock.lock()
+            access.stop()
+            if state.arrangementStarted != nil {
+                state.arrangementStarted = nil
+                store.save(state)
+            }
+            lock.unlock()
+        }
         let trusted = system.axTrusted
         if trusted { everTrusted = true }
-        guard trusted != lastTrusted else { return }
+        guard trusted != lastTrusted else {
+            if changed { DispatchQueue.main.async { self.onTrustChange?(trusted) } }
+            return
+        }
         lastTrusted = trusted
         // An answer read under the other trust state says nothing about this one.
         dropListenAccess()
@@ -3662,6 +3709,7 @@ final class Coordinator {
             }
         }
         DispatchQueue.main.async {
+            if trusted { self.wake?.start() } else { self.wake?.stop() }
             self.onTrustChange?(trusted)
             self.onChange?()
         }
@@ -3899,6 +3947,14 @@ final class Coordinator {
         if servicesStarted { checkConfigFile() }
         observeTrust()
         if waitOutScreenLock() { return }
+        if access != nil && !lastTrusted {
+            nextTickDeadline = .now() + tickInterval
+            baseline = nil
+            lastSeen = nil
+            publishFocusFrame(nil)
+            reviewAttention()
+            return
+        }
         reviewAttention()
         // Process launch times are reread per observation (so a stale cache never misses pid reuse).
         processStarts.removeAll()

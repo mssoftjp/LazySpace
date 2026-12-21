@@ -8,54 +8,24 @@ import XCTest
 /// user's screen (`TestWindows`).
 @MainActor
 final class IntroductionTests: XCTestCase {
-    private var testPreferences: TestPreferences!
 
     override func setUp() {
         _ = NSApplication.shared
         Copy.language = .english
-        testPreferences = TestPreferences("IntroductionTests")
     }
 
     override func tearDown() {
-        testPreferences.remove()
         Copy.language = .english
     }
 
     // MARK: What opens at launch
 
-    private func opens(trusted: Bool = true, manual: Bool = true, auto: Bool = true, firstLaunchDone: Bool, seen: Bool,
-                       ready: Bool = false) -> LaunchWindow {
-        LaunchWindow.decide(trusted: trusted, manualAvailable: manual, autoAvailable: auto, firstLaunchDone: firstLaunchDone,
-                            introductionSeen: seen, readyRequested: ready)
-    }
-
-    func testANewUserWhoCanStartSeesTheIntroductionInsteadOfTheWindowList() {
-        XCTAssertEqual(opens(firstLaunchDone: false, seen: false), .introduction)
-    }
-
-    func testANewUserWhoCannotStartSeesTheWindowListAndTheIntroductionLater() {
-        XCTAssertEqual(opens(auto: false, firstLaunchDone: false, seen: false), .windowList)
-        // The window list ended the first launch; a later launch that can start shows the introduction.
-        XCTAssertEqual(opens(auto: false, firstLaunchDone: true, seen: false), .none)
-        XCTAssertEqual(opens(firstLaunchDone: true, seen: false), .introduction)
-    }
-
-    func testACurrentUserSeesTheIntroductionOnceAfterTheUpdate() {
-        XCTAssertEqual(opens(firstLaunchDone: true, seen: false), .introduction)
-        XCTAssertEqual(opens(firstLaunchDone: true, seen: true), .none)
-        XCTAssertEqual(opens(auto: false, firstLaunchDone: true, seen: false), .none, "nothing new while it cannot start")
-    }
-
-    func testTheWindowListStillOpensWhenSetupIsNeededOrRequested() {
-        XCTAssertEqual(opens(manual: false, auto: false, firstLaunchDone: true, seen: true), .windowList)
-        XCTAssertEqual(opens(manual: false, auto: false, firstLaunchDone: false, seen: false), .windowList)
-        XCTAssertEqual(opens(firstLaunchDone: true, seen: true, ready: true), .windowList)
-        XCTAssertEqual(opens(firstLaunchDone: false, seen: false, ready: true), .windowList)
-    }
-
-    func testWithoutAccessOnlyARequestOpensTheWindowList() {
-        XCTAssertEqual(opens(trusted: false, manual: false, auto: false, firstLaunchDone: false, seen: false), .none)
-        XCTAssertEqual(opens(trusted: false, manual: false, auto: false, firstLaunchDone: false, seen: false, ready: true), .windowList)
+    func testSetupWaitsForExplicitStartEvenWhenAlreadyTrusted() {
+        XCTAssertEqual(LaunchWindow.decide(trusted: true, manualAvailable: true, arrangementStarted: false, readyRequested: false), .accessSetup)
+        XCTAssertEqual(LaunchWindow.decide(trusted: true, manualAvailable: true, arrangementStarted: true, readyRequested: false), .none)
+        XCTAssertEqual(LaunchWindow.decide(trusted: false, manualAvailable: false, arrangementStarted: true, readyRequested: false), .accessSetup)
+        XCTAssertEqual(LaunchWindow.decide(trusted: false, manualAvailable: false, arrangementStarted: false, readyRequested: true), .windowList)
+        XCTAssertEqual(LaunchWindow.decide(trusted: true, manualAvailable: false, arrangementStarted: true, readyRequested: false), .windowList)
     }
 
     // MARK: The slides
@@ -241,46 +211,5 @@ final class IntroductionTests: XCTestCase {
             return best
         }
         XCTAssertGreaterThan(try brightest(.darkAqua), 0.8, "a light icon on the dark menu bar")
-    }
-
-    // MARK: The record
-
-    func testGrantingAccessWithThePreviewOpenAdoptsItForLaunch() {
-        var ended = false
-        let controller = IntroductionRecord.window(config: Config(), monitorsModifiers: true, preferences: testPreferences.defaults,
-                                                   reduceMotion: false, atLaunch: false, markFirstLaunchDone: { ended = true }, onClose: {})
-        TestWindows.conceal(controller.window)
-        controller.showWindow(nil)
-        controller.adoptForLaunch()
-        controller.close()
-        XCTAssertTrue(ended)
-    }
-
-    func testPreviewBeforeAccessKeepsSetupPending() {
-        let preferences = testPreferences.defaults
-        var ended = false
-        let controller = IntroductionRecord.window(config: Config(), monitorsModifiers: true, preferences: preferences, reduceMotion: false,
-                                                   atLaunch: false, markFirstLaunchDone: { ended = true }, onClose: {})
-        TestWindows.conceal(controller.window)
-        controller.showWindow(nil)
-        controller.close()
-        XCTAssertTrue(IntroductionRecord.seen(in: preferences))
-        XCTAssertFalse(ended)
-        XCTAssertEqual(opens(auto: false, firstLaunchDone: ended, seen: true), .windowList)
-    }
-
-    /// Closing the app's introduction records it as seen and ends the first launch.
-    func testClosingRecordsItAsSeenAndEndsTheFirstLaunch() {
-        let preferences = testPreferences.defaults
-        var ended = 0
-        XCTAssertFalse(IntroductionRecord.seen(in: preferences))
-        let controller = IntroductionRecord.window(config: Config(), monitorsModifiers: true, preferences: preferences, reduceMotion: false,
-                                                   atLaunch: true, markFirstLaunchDone: { ended += 1 }, onClose: {})
-        TestWindows.conceal(controller.window)
-        controller.showWindow(nil)
-        XCTAssertFalse(IntroductionRecord.seen(in: preferences), "opening is not seeing")
-        controller.close()
-        XCTAssertTrue(IntroductionRecord.seen(in: preferences))
-        XCTAssertEqual(ended, 1)
     }
 }

@@ -16,9 +16,9 @@ private final class CountingDesktopSource: DesktopShortcutSource {
 
 extension WindowInspectLive {
     /// For tests that show the list with a full status, such as `Coordinator.status()`.
-    init(spaceID: UInt64?, trusted: Bool, spaceObservationAvailable: Bool, waiting: Set<WindowID>, status: AppStatus, firstLaunchDone: Bool) {
+    init(spaceID: UInt64?, trusted: Bool, spaceObservationAvailable: Bool, waiting: Set<WindowID>, status: AppStatus) {
         self.init(spaceID: spaceID, trusted: trusted, spaceObservationAvailable: spaceObservationAvailable, waiting: waiting,
-                  status: WindowListStatus(status), firstLaunchDone: firstLaunchDone)
+                  status: WindowListStatus(status))
     }
 }
 
@@ -58,7 +58,7 @@ final class WindowListStatusTests: XCTestCase {
         let gate = WindowInspectGate()
         let controller = ReadyWindowController(
             loadInspection: ReadyWindowController.loader(coordinator, gate: gate),
-            readLive: { [unowned self] in ReadyWindowController.live(from: coordinator) }, markReady: {},
+            readLive: { [unowned self] in ReadyWindowController.live(from: coordinator) },
             openGeneralSettings: {}, openInputMonitoringSettings: {}, outline: { _ in }, scrollerStyle: .overlay, inspectGate: gate)
         TestWindows.conceal(controller.window)
         return controller

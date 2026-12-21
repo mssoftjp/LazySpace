@@ -12,7 +12,6 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
     private let readLive: () -> WindowInspectLive
     /// Started with each read and closed with the window or when it is ordered out with a read pending, so a read still queued behind an operation can be skipped.
     private let inspectGate: WindowInspectGate
-    private let markReady: () -> Void
     private let openGeneralSettings: () -> Void
     private let openInputMonitoringSettings: () -> Void
     /// Outlines the window of the row the user selected; nil removes the outline.
@@ -91,7 +90,6 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         self.init(
             loadInspection: Self.loader(Coordinator.shared, gate: gate),
             readLive: { Self.live(from: Coordinator.shared) },
-            markReady: { Coordinator.shared.markFirstLaunchDone() },
             openGeneralSettings: openGeneralSettings,
             openInputMonitoringSettings: { AXTrust.openInputMonitoringSettings() },
             outline: { WindowHighlight.shared.outline($0) },
@@ -109,7 +107,6 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
 
     init(loadInspection: @escaping (@escaping (Inspection) -> Void) -> Void,
          readLive: @escaping () -> WindowInspectLive,
-         markReady: @escaping () -> Void,
          openGeneralSettings: @escaping () -> Void,
          openInputMonitoringSettings: @escaping () -> Void,
          outline: @escaping (WindowID?) -> Void,
@@ -119,7 +116,6 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
         self.loadInspection = loadInspection
         self.readLive = readLive
         self.inspectGate = inspectGate
-        self.markReady = markReady
         self.openGeneralSettings = openGeneralSettings
         self.openInputMonitoringSettings = openInputMonitoringSettings
         self.outline = outline
@@ -238,8 +234,7 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
             trusted: coordinator.system.axTrusted,
             spaceObservationAvailable: coordinator.system.spaceObservationAvailable,
             waiting: Set(status.waiting),
-            status: status,
-            firstLaunchDone: coordinator.state.firstLaunchDone)
+            status: status)
     }
 
     override func showWindow(_ sender: Any?) {
@@ -439,9 +434,6 @@ final class ReadyWindowController: NSWindowController, NSTableViewDataSource, NS
                 spaceObservationAvailable: snapshot.spaceObservationAvailable)
             let waitingApplies = snapshotContext == live.context
             applyList(Self.presentation(inspection, waiting: live.waiting, waitingApplies: waitingApplies, name: AppNames.localized))
-            if !live.firstLaunchDone, snapshot.trusted, snapshot.windowListAvailable, snapshot.spaceObservationAvailable, snapshot.spaceID != nil {
-                markReady()
-            }
         case .rerequest:
             if request?.context == live.context { stableRetries += 1 } else { stableRetries = 0 }
             rows = []
