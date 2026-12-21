@@ -661,7 +661,7 @@ enum CLI {
             row(L(.cliActivity), s.idle ? L(.cliIdle) : L(.cliOperationsOrMouseInteractionsIn)),
             row(L(.cliStatus), StatusMenuCopy.availabilityTitle(s)),
             row(L(.cliThisSpace), currentSpaceText(s)),
-            row(AccessPane.name(), s.trusted ? L(.cliGranted) : L(.cliNotGranted)),
+            row(AccessPane.name(), s.trusted ? (AccessPane.supportsAppSelection ? L(.cliProcessGranted) : L(.cliGranted)) : L(.cliNotGranted)),
             row(L(.cliManualArrangement), s.manualAvailable ? L(.cliAvailable) : L(.cliUnavailableBecause(s.manualReason))),
             row(L(.cliAutomaticArrangement), automaticArrangementText(s)),
             row(L(.appDelegateMode), s.modes.count > 1 ? L(.cliModeWithChoices(s.mode, s.modes.joined(separator: Copy.listSeparator))) : s.mode),

@@ -88,7 +88,8 @@
     "privacyAndSecurity",
     "loginItemsExtensions",
     "autoRearrange",
-    "splitView"
+    "splitView",
+    "chooseApps"
   ],
   "macosNames": {
     "autoRearrange": {
@@ -101,6 +102,17 @@
       "pt-BR": "Reorganizar Spaces automaticamente com base no uso mais recente",
       "zh-Hans": "根据最近使用情况自动重新排列空间",
       "zh-Hant": "根據最近的使用情況自動重新排列空間"
+    },
+    "chooseApps": {
+      "de": "Apps",
+      "en": "Choose Apps",
+      "es": "Seleccionar apps",
+      "fr": "Choisir des apps",
+      "ja": "アプリを選択",
+      "ko": "앱 선택",
+      "pt-BR": "Escolher Apps",
+      "zh-Hans": "选取App",
+      "zh-Hant": "選擇App"
     },
     "desktop": {
       "de": "Schreibtisch %@",
@@ -300,6 +312,17 @@
       "zh-Hans": "切换到桌面3",
       "zh-Hant": "切換至桌面3"
     },
+    "systemAppProtectionOverride": {
+      "de": "Umgehen von Schutzfunktionen für System und Apps",
+      "en": "System & App Protection Override",
+      "es": "Anulación de las protecciones del sistema y las apps",
+      "fr": "Ignorer les protections du système et des apps",
+      "ja": "システムとアプリの保護の上書き",
+      "ko": "시스템 및 앱 보호 기능 오버라이드",
+      "pt-BR": "Ignorar Proteção do Sistema e dos Apps",
+      "zh-Hans": "系统与App保护覆盖",
+      "zh-Hant": "覆蓋系統與App防護"
+    },
     "systemSettings": {
       "de": "Systemeinstellungen",
       "en": "System Settings",
@@ -316,6 +339,10 @@
     "autoRearrange": [
       "/System/Library/ExtensionKit/Extensions/DesktopSettings.appex/Contents/Resources/Localizable.loctable",
       "Automatically rearrange Spaces based on most recent use"
+    ],
+    "chooseApps": [
+      "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable",
+      "ACCESSIBILITY_ADD_CHOOSE_APPS"
     ],
     "desktop": [
       "/System/Library/CoreServices/Dock.app/Contents/Resources/<lproj>.lproj/Localizable.strings",
@@ -389,6 +416,10 @@
     "switchToDesktop3": [
       "/System/Library/ExtensionKit/Extensions/KeyboardSettings.appex/Contents/Resources/DefaultShortcutsTable.loctable",
       "Switch to Space 3"
+    ],
+    "systemAppProtectionOverride": [
+      "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable",
+      "ACCESSIBILITY"
     ],
     "systemSettings": [
       "/System/Library/ExtensionKit/Extensions/TranslationAPIExtension.appex/Contents/Resources/Localizable.loctable",

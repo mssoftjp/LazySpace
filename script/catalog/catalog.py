@@ -14,6 +14,7 @@ Run with python3 -I from anywhere:
 English is the source and Japanese the owner's translation: no subcommand writes either.
 """
 import json
+import platform
 import plistlib
 import re
 import subprocess
@@ -53,6 +54,8 @@ MACOS_NAMES = {
     "separateSpaces": (EXTENSIONS / "DesktopSettings.appex/Contents/Resources/Localizable.loctable", "Displays have separate Spaces"),
     "autoRearrange": (EXTENSIONS / "DesktopSettings.appex/Contents/Resources/Localizable.loctable",
                       "Automatically rearrange Spaces based on most recent use"),
+    "chooseApps": (EXTENSIONS / "SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable", "ACCESSIBILITY_ADD_CHOOSE_APPS"),
+    "systemAppProtectionOverride": (EXTENSIONS / "SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable", "ACCESSIBILITY"),
     "deviceControlAndDataAccess": (EXTENSIONS / "SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable", "ACCESSIBILITY"),
     "inputMonitoring": (EXTENSIONS / "SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable", "LISTEN_EVENT"),
     "moveLeftASpace": (SHORTCUTS, "Move to previous space"),
@@ -61,6 +64,7 @@ MACOS_NAMES = {
 }
 # Copy entries filled from those names. switchToDesktop and desktop are templates with %@ for the number.
 COPY_ENTRIES = {
+    "copy.systemAppProtectionOverride": "systemAppProtectionOverride",
     "copy.deviceControlAndDataAccess": "deviceControlAndDataAccess", "copy.inputMonitoring": "inputMonitoring",
     "copy.loginItemsExtensions": "loginItemsExtensions", "copy.openAtLogin": "openAtLogin", "copy.stageManager": "stageManager",
     "copy.separateSpaces": "separateSpaces", "copy.moveLeftASpace": "moveLeftASpace", "copy.moveRightASpace": "moveRightASpace",
@@ -306,7 +310,11 @@ def dock_desktop(lang):
 def refresh_glossary():
     glossary = load_glossary()
     names = {}
+    modern = tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (27, 3)
     for name in MACOS_NAMES:
+        if (modern and name == "deviceControlAndDataAccess") or (not modern and name in ("chooseApps", "systemAppProtectionOverride")):
+            names[name] = glossary["macosNames"][name]
+            continue
         names[name] = {lang: macos_value(name, lang) for lang in LANGUAGES}
     names["desktop"] = {lang: dock_desktop(lang) for lang in LANGUAGES}
     for name, (key, forms) in DOCK_WITHIN.items():

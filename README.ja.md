@@ -21,7 +21,7 @@ brew install --cask mssoftjp/tap/lazyspace
 または、[Releases](https://github.com/mssoftjp/LazySpace/releases)からDMGをダウンロードし、LazySpace.appを「アプリケーション」フォルダへ入れます。
 
 1. LazySpaceを開きます。メニューバーにアイコンが出ます。
-2. macOSが許可を求めてきたら、システム設定 › プライバシーとセキュリティ › 「デバイスの制御とデータへのアクセス」でLazySpaceをオンにします。
+2. macOS 27.3以降では、システム設定 › プライバシーとセキュリティ › 「システムとアプリの保護の上書き」でLazySpaceを選び、「アプリを選択」で整列したいアプリだけを許可します。27.0〜27.2では「デバイスの制御とデータへのアクセス」でLazySpaceをオンにします。
 3. これだけです。さっきの作業に戻ってください。
 
 macOS 27以降とApple Siliconが必要です。自分でビルドしたい場合は[ソースからビルドする](docs/guide.ja.md#ソースからビルドする)を見てください。

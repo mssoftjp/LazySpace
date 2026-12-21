@@ -424,7 +424,8 @@ public final class ArrangeOperation {
         guard snapshot.trusted else {
             return builder.finish(
                 outcome: .notPossible, stopReason: .permissionLost,
-                message: L(.arrangeOperationLazySpaceCantArrangeWindowsWithout(AccessPane.name(), AccessPane.name())),
+                message: AccessPane.supportsAppSelection ? AccessPane.appAccessHelp
+                    : L(.arrangeOperationLazySpaceCantArrangeWindowsWithout(AccessPane.name(), AccessPane.name())),
                 finishedAt: now(), wallMs: elapsedMs())
         }
         guard snapshot.spaceObservationAvailable, snapshot.spaceID != nil else {

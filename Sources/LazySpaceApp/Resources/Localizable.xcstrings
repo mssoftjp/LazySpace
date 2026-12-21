@@ -5267,6 +5267,65 @@
         }
       }
     },
+    "cli.processGranted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace zugelassen. Prüfe die einzelnen Apps."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace allowed. Check individual apps."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace tiene acceso. Revisa cada app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace est autorisé. Vérifiez chaque app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpaceは許可済みです。アプリごとの許可も確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace가 허용되었습니다. 앱별 권한을 확인하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace tem acesso. Confira cada app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已允许LazySpace。请检查各个App的权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已允許LazySpace。請檢查各個App的權限。"
+          }
+        }
+      }
+    },
     "cli.setupRequired" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29524,6 +29583,65 @@
         }
       }
     },
+    "introduction.appAccess" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe die Zugriffsrechte für jede App in den LazySpace-Einstellungen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check access for each app in LazySpace settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa el acceso de cada app en los ajustes de LazySpace."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez les autorisations de chaque app dans les réglages de LazySpace."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリごとの許可はLazySpaceの設定から確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace 설정에서 앱별 권한을 확인하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confira o acesso de cada app nos ajustes do LazySpace."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可从LazySpace设置检查各个App的权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可從LazySpace設定檢查各個App的權限。"
+          }
+        }
+      }
+    },
     "introduction.arrangeBody" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33204,66 +33322,6 @@
         }
       }
     },
-    "settingsWindow.accessHelp" : {
-      "comment" : "Arguments: 1 = `AccessPane.name()`.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schalte LazySpace unter Datenschutz & Sicherheit › %@ ein. Falls es bereits eingeschaltet ist und sich hier nichts ändert, ist vielleicht noch eine ältere Kopie der App eingetragen: Wähle LazySpace aus, klicke auf die Taste „Entfernen“ (−) und dann erneut auf „Systemeinstellungen öffnen …“."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn on LazySpace in Privacy & Security › %@. If it’s already on but this doesn’t change, an older copy of the app may still be listed: select LazySpace, click the Remove button (−), then click Open System Settings… again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activa LazySpace en Privacidad y seguridad › %@. Si ya está activado pero esto no cambia, puede que siga en la lista una copia antigua de la app: selecciona LazySpace, haz clic en el botón Eliminar (−) y vuelve a hacer clic en “Abrir Ajustes del Sistema…”."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activez LazySpace dans Confidentialité et sécurité › %@. S’il est déjà activé mais que rien ne change ici, une ancienne copie de l’app figure peut-être encore dans la liste : sélectionnez LazySpace, cliquez sur le bouton Supprimer (−), puis cliquez de nouveau sur « Ouvrir Réglages Système… »."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プライバシーとセキュリティ › %@でLazySpaceをオンにしてください。オンなのにここが変わらない場合は、古いバージョンのアプリが登録されている可能性があります。LazySpaceを選択して削除ボタン（−）をクリックし、もう一度「システム設定を開く…」をクリックしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "개인정보 보호 및 보안 › %@에서 LazySpace를 켜십시오. 이미 켜져 있는데도 이 상태가 바뀌지 않으면 이전 버전의 앱이 목록에 남아 있을 수 있습니다. LazySpace를 선택하고 제거 버튼(−)을 클릭한 다음 ‘시스템 설정 열기…’를 다시 클릭하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ative o LazySpace em Privacidade e Segurança › %@. Se já estiver ativado, mas isto não mudar, uma cópia antiga do app pode ainda estar na lista: selecione o LazySpace, clique no botão Remover (−) e clique em “Abrir Ajustes do Sistema…” de novo."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在隐私与安全 › %@中打开LazySpace。如果已经打开但此处没有变化，列表中可能仍有该应用的旧副本：请选择LazySpace，点按移除按钮（−），然后再次点按“打开系统设置…”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在「隱私權與安全性」›「%@」中開啟LazySpace。如果已開啟但此處沒有變化，列表中可能仍有舊版的App：請選取LazySpace，按一下移除按鈕（−），然後再按一次「打開系統設定⋯」。"
-          }
-        }
-      }
-    },
     "settingsWindow.accessNotAllowed" : {
       "comment" : "Arguments: 1 = `AccessPane.name()`.",
       "extractionState" : "manual",
@@ -35748,6 +35806,66 @@
         }
       }
     },
+    "settingsWindow.legacyAccessHelp" : {
+      "comment" : "Arguments: 1 = `AccessPane.name()`.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiviere LazySpace unter Datenschutz & Sicherheit › %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on LazySpace in Privacy & Security › %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa LazySpace en Privacidad y seguridad › %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez LazySpace dans Confidentialité et sécurité › %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プライバシーとセキュリティ › %@でLazySpaceをオンにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 및 보안 › %@에서 LazySpace를 켜세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative o LazySpace em Privacidade e Segurança › %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在隐私与安全 › %@中打开LazySpace。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在隱私權與安全性 › %@中開啟LazySpace。"
+          }
+        }
+      }
+    },
     "settingsWindow.limitWindowWidthToScreenHeight" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37048,6 +37166,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請按下按鍵。按Esc取消，按Delete清除。"
+          }
+        }
+      }
+    },
+    "settingsWindow.processAccess" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace-Zugriff"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace access"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso de LazySpace"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès de LazySpace"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpaceの許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace 접근 권한"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acesso do LazySpace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace访问权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace取用權限"
           }
         }
       }
@@ -42615,65 +42792,6 @@
         }
       }
     },
-    "windowList.readFailed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Fensterliste konnte nicht gelesen werden. Versuche es erneut."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t read the window list. Try again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo leer la lista de ventanas. Inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de lire la liste des fenêtres. Réessayez."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ウインドウの一覧を取得できませんでした。もう一度お試しください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "윈도우 목록을 읽을 수 없습니다. 다시 시도하십시오."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível ler a lista de janelas. Tente novamente."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法读取窗口列表。请重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法讀取視窗列表。請再試一次。"
-          }
-        }
-      }
-    },
     "windowList.notApplied" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43143,6 +43261,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一次操作⋯"
+          }
+        }
+      }
+    },
+    "windowList.readFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fensterliste konnte nicht gelesen werden. Versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read the window list. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la lista de ventanas. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire la liste des fenêtres. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウの一覧を取得できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우 목록을 읽을 수 없습니다. 다시 시도하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler a lista de janelas. Tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取窗口列表。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取視窗列表。請再試一次。"
           }
         }
       }

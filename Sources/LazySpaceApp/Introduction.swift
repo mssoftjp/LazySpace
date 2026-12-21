@@ -35,8 +35,10 @@ enum IntroductionSlides {
     /// The slides for this configuration, fixed when the introduction opens. The shortcut slide is there only while the
     /// shortcut list is enabled and the app can detect a main shortcut’s held modifiers.
     static func make(config: Config, monitorsModifiers: Bool = true) -> [IntroductionSlide] {
+        var arrange = L(.introductionArrangeBody)
+        if AccessPane.supportsAppSelection { arrange += Copy.sentenceSeparator + L(.introductionAppAccess) }
         var slides = [
-            IntroductionSlide(kind: .arrange, heading: L(.introductionArrangeHeading), body: L(.introductionArrangeBody)),
+            IntroductionSlide(kind: .arrange, heading: L(.introductionArrangeHeading), body: arrange),
             IntroductionSlide(kind: .resize, heading: L(.introductionResizeHeading), body: L(.introductionResizeBody)),
             IntroductionSlide(kind: .swap, heading: L(.introductionSwapHeading), body: L(.introductionSwapBody)),
         ]

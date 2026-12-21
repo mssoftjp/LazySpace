@@ -69,7 +69,12 @@ final class CLILayoutTests: XCTestCase {
             Copy.language = language
             let now = Self.outputs()
             for (name, text) in Self.before[language.rawValue] ?? [:] {
-                XCTAssertEqual(now[name], text, "\(language.rawValue) \(name)")
+                var expected = text
+                if #available(macOS 27.3, *) {
+                    expected = expected.replacingOccurrences(of: "Device Control and Data Access: Granted", with: "System & App Protection Override: LazySpace allowed. Check individual apps.")
+                        .replacingOccurrences(of: "デバイスの制御とデータへのアクセス: 許可済み", with: "システムとアプリの保護の上書き: LazySpaceは許可済みです。アプリごとの許可も確認してください。")
+                }
+                XCTAssertEqual(now[name], expected, "\(language.rawValue) \(name)")
             }
         }
     }

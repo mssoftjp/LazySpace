@@ -10,9 +10,9 @@ enum SettingsCopy {
     static var ruleAppColumn: String { L(.cliApp) }
     static var ruleIdentifierColumn: String { L(.settingsWindowRuleIdentifierColumn) }
     static var manualRuleTitle: String { L(.settingsWindowManualRuleTitle) }
-    static var accessTitle: String { L(.settingsWindowAccessTitle) }
-    static var accessAllowed: String { L(.settingsWindowAccessAllowed(AccessPane.name())) }
-    static var accessNotAllowed: String { L(.settingsWindowAccessNotAllowed(AccessPane.name())) }
+    static var accessTitle: String { AccessPane.supportsAppSelection ? L(.settingsWindowProcessAccess) : L(.settingsWindowAccessTitle) }
+    static var accessAllowed: String { AccessPane.supportsAppSelection ? L(.cliGranted) : L(.settingsWindowAccessAllowed(AccessPane.name())) }
+    static var accessNotAllowed: String { AccessPane.supportsAppSelection ? L(.cliNotGranted) : L(.settingsWindowAccessNotAllowed(AccessPane.name())) }
     static var accessCaption: String { L(.settingsWindowAccessCaption) }
     static var accessButton: String { L(.settingsWindowAccessButton) }
     static var notificationsTitle: String { L(.settingsWindowNotificationsTitle) }
@@ -25,7 +25,8 @@ enum SettingsCopy {
         L(.settingsWindowNotificationsNotAsked)
     }
     static var accessHelp: String {
-        L(.settingsWindowAccessHelp(AccessPane.name()))
+        AccessPane.supportsAppSelection ? AccessPane.appAccessHelp
+            : L(.settingsWindowLegacyAccessHelp(AccessPane.name()))
     }
     static func fileCaption() -> String {
         L(.settingsWindowFileCaption)
@@ -1666,9 +1667,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func openLoginSettings() { LoginItem.openSystemSettings() }
 
-    /// Shows the registration dialog and opens the System Settings list. If a registration remains in the list, no dialog appears.
+    /// Reviewing individual apps does not require another prompt when the process is already trusted.
     @objc private func openAccessSettings() {
-        AXTrust.requestPrompt()
+        if !AXTrust.isTrusted() { AXTrust.requestPrompt() }
         AXTrust.openSystemSettings()
     }
 
@@ -1687,12 +1688,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         accessIcon.contentTintColor = trusted ? .systemGreen : .systemOrange
         accessState.stringValue = trusted ? SettingsCopy.accessAllowed : SettingsCopy.accessNotAllowed
         accessState.setAccessibilityLabel(SettingsCopy.accessTitle)
-        accessButton.isHidden = trusted
-        accessButtonRow?.isHidden = trusted
-        accessHelp.isHidden = trusted
-        accessHelpRow?.isHidden = trusted
+        let hideHelp = trusted && !AccessPane.supportsAppSelection
+        accessButton.isHidden = hideHelp
+        accessButtonRow?.isHidden = hideHelp
+        accessHelp.isHidden = hideHelp
+        accessHelpRow?.isHidden = hideHelp
         // Space between the permission row and login items; without permission, the space goes below the caption.
-        accessCaptionRow?.bottomPadding = trusted ? 10 : 0
+        accessCaptionRow?.bottomPadding = hideHelp ? 10 : 0
     }
 
     private func renderLogin() {

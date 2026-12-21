@@ -77,7 +77,7 @@ enum NotificationCopy {
     static func body(_ reason: AttentionReason) -> String {
         switch reason {
         case .accessibility:
-            L(.notifierLazySpaceStoppedArrangingWindowsBecause(AccessPane.name()))
+            AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.notifierLazySpaceStoppedArrangingWindowsBecause(AccessPane.name()))
         case .configuration:
             L(.notifierLazySpaceKeepsUsingTheLast)
         case .automaticArrangement(let cause): Coordinator.AutoGate.reason(for: cause)

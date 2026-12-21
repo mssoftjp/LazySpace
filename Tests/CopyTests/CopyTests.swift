@@ -116,7 +116,9 @@ final class CopyTests: XCTestCase {
         for language in Language.allCases {
             Copy.language = language
             func table(_ name: String) -> String? { sources[name].flatMap { Self.macOSValue($0[0], $0[1], language) } }
-            for name in sources.keys.sorted() {
+            let inactive: Set<String> = AccessPane.supportsAppSelection
+                ? ["deviceControlAndDataAccess"] : ["systemAppProtectionOverride", "chooseApps"]
+            for name in sources.keys.sorted() where !inactive.contains(name) {
                 XCTAssertNotNil(table(name), "\(language.rawValue): no macOS table for \(name)")
                 if sources[name]?.last == "within" {
                     // A name macOS writes only inside a sentence: the sentence contains it.
@@ -133,7 +135,7 @@ final class CopyTests: XCTestCase {
             XCTAssertEqual(MacItem.openAtLogin, table("openAtLogin"), lang)
             XCTAssertEqual(MacItem.loginItems(), table("loginItemsExtensions"), lang)
             XCTAssertEqual(MacItem.separateSpaces, table("separateSpaces"), lang)
-            XCTAssertEqual(AccessPane.name(), table("deviceControlAndDataAccess"), lang)
+            XCTAssertEqual(AccessPane.name(), table(AccessPane.supportsAppSelection ? "systemAppProtectionOverride" : "deviceControlAndDataAccess"), lang)
             XCTAssertEqual(MacItem.inputMonitoring, table("inputMonitoring"), lang)
             for number in [1, 3, 10] {
                 XCTAssertEqual(Copy.desktop(number), table("desktop")?.replacingOccurrences(of: "%@", with: String(number)), lang)

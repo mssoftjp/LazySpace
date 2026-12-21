@@ -67,7 +67,16 @@ public enum Copy {
 
 /// The System Settings pane that grants window control.
 public enum AccessPane {
-    public static func name() -> String { L(.copyDeviceControlAndDataAccess) }
+    public static var supportsAppSelection: Bool {
+        if #available(macOS 27.3, *) { return true }
+        return false
+    }
+
+    public static var appAccessHelp: String { L(.copyAppAccessHelp(name())) }
+
+    public static func name() -> String {
+        supportsAppSelection ? L(.copySystemAppProtectionOverride) : L(.copyDeviceControlAndDataAccess)
+    }
 }
 
 /// macOS item names as shown in macOS 27.0, without quotes.

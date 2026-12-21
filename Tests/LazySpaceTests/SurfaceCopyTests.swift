@@ -156,7 +156,13 @@ final class SurfaceCopyTests: XCTestCase {
         var paused = crowded
         paused.paused = true
         XCTAssertEqual(StatusMenuCopy.topEntries(status: paused, spaceCount: 3, modeCount: 2).map(\.kind), [.globalPause, .settings, .status, .quit])
-        XCTAssertEqual(AccessPane.name(), "Device Control and Data Access")
+        if #available(macOS 27.3, *) {
+            XCTAssertEqual(AccessPane.name(), "System & App Protection Override")
+            XCTAssertTrue(SettingsCopy.accessHelp.contains("Choose Apps"))
+        } else {
+            XCTAssertEqual(AccessPane.name(), "Device Control and Data Access")
+        }
+        XCTAssertFalse(SettingsCopy.accessHelp.contains("Remove"))
         XCTAssertEqual(MacItem.inputMonitoring, "Input Monitoring")
         XCTAssertEqual(MacItem.openAtLogin, "Open at Login")
         XCTAssertEqual(MacItem.loginItems(), "Login Items & Extensions")

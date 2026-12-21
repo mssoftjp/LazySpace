@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "copy.appAccessHelp" : {
+      "comment" : "Arguments: 1 = `AccessPane.name()`.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle LazySpace unter Datenschutz & Sicherheit › %@. Erlaube unter „Apps“ nur die gewünschten Apps."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select LazySpace in Privacy & Security › %@. Use Choose Apps to allow only the apps you want to arrange."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona LazySpace en Privacidad y seguridad › %@. Usa “Seleccionar apps” para permitir solo las apps que quieras organizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionnez LazySpace dans Confidentialité et sécurité › %@. Utilisez « Choisir des apps » pour autoriser uniquement les apps à organiser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プライバシーとセキュリティ › %@でLazySpaceを選び、「アプリを選択」で整列したいアプリだけを許可します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 및 보안 › %@에서 LazySpace를 선택하고 ‘앱 선택’에서 정렬할 앱만 허용하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecione LazySpace em Privacidade e Segurança › %@. Use “Escolher Apps” para permitir apenas os apps que deseja organizar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在隐私与安全 › %@中选择LazySpace，然后通过“选取App”仅允许要排列的App。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在隱私權與安全性 › %@中選擇LazySpace，然後透過「選擇App」只允許要排列的App。"
+          }
+        }
+      }
+    },
     "copy.clauseSeparator" : {
       "comment" : "Joins clauses of one sentence, such as the parts of a desktop shortcut summary.",
       "extractionState" : "manual",
@@ -829,6 +889,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換至桌面%@"
+          }
+        }
+      }
+    },
+    "copy.systemAppProtectionOverride" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umgehen von Schutzfunktionen für System und Apps"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System & App Protection Override"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anulación de las protecciones del sistema y las apps"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorer les protections du système et des apps"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システムとアプリの保護の上書き"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 및 앱 보호 기능 오버라이드"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorar Proteção do Sistema e dos Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统与App保护覆盖"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "覆蓋系統與App防護"
           }
         }
       }
