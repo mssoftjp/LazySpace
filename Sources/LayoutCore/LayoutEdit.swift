@@ -59,6 +59,10 @@ public enum LayoutEdit {
 
     public static func swap(_ a: WindowID, _ b: WindowID, in layout: Layout) -> Layout {
         guard a != b, layout.windowIDs.contains(a), layout.windowIDs.contains(b), let root = layout.root else { return layout }
+        if let reordered = reorderingSiblings(a, b, in: root) {
+            return layout.replacingRoot(reordered).normalized()
+        }
+        // Shares belong to different splits here. Keep their proportions so other windows retain their space.
         return layout.replacingRoot(mapLeaves(root) { $0 == a ? b : ($0 == b ? a : $0) }).normalized()
     }
 
@@ -72,7 +76,7 @@ public enum LayoutEdit {
     public static func move(_ id: WindowID, toward b: WindowID, direction: Direction, in layout: Layout) -> Layout {
         guard id != b, layout.windowIDs.contains(id), layout.windowIDs.contains(b), let root = layout.root else { return layout }
         let next: Layout
-        if let reordered = reorderingSiblings(id, b, direction: direction, in: root) {
+        if let reordered = reorderingSiblings(id, b, in: root, requiringNeighborIn: direction) {
             next = layout.replacingRoot(reordered)
         } else {
             // A move into another place changes the structure: the layout is the user's from now on.
@@ -86,14 +90,17 @@ public enum LayoutEdit {
         return Layout(root: next.root, leftoverHeights: heights, automaticShape: next.automaticShape).normalized()
     }
 
-    /// The root with id and b exchanged, with their shares, when both are leaves of one split along the direction and b is next to id on that side; nil otherwise.
-    private static func reorderingSiblings(_ id: WindowID, _ b: WindowID, direction: Direction, in root: LayoutNode) -> LayoutNode? {
+    /// Swap any two sibling leaves with their shares. A directional move requires the immediate neighbor on that side.
+    private static func reorderingSiblings(_ id: WindowID, _ b: WindowID, in root: LayoutNode, requiringNeighborIn direction: Direction? = nil) -> LayoutNode? {
         guard let pathA = pathTo(id, in: root), let pathB = pathTo(b, in: root), let i = pathA.last, let j = pathB.last,
-              pathA.dropLast() == pathB.dropLast(), j == (direction.isForward ? i + 1 : i - 1) else { return nil }
+              pathA.dropLast() == pathB.dropLast() else { return nil }
         let parentPath = Array(pathA.dropLast())
-        guard let box = node(at: parentPath, in: root).box, box.axis == direction.axis else { return nil }
+        guard let box = node(at: parentPath, in: root).box else { return nil }
+        if let direction {
+            guard box.axis == direction.axis, j == (direction.isForward ? i + 1 : i - 1) else { return nil }
+        }
         var children = box.children
-        var ratios = box.ratios
+        var ratios = LayoutNode.repairedRatios(box.ratios, count: children.count)
         children.swapAt(i, j)
         ratios.swapAt(i, j)
         return replace(at: parentPath, in: root, with: LayoutNode.container(axis: box.axis, children: children, ratios: ratios, accordion: box.accordion))

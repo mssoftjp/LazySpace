@@ -385,6 +385,29 @@ final class MouseEditResponsivenessTests: XCTestCase {
         XCTAssertEqual(coordinator.lastResult?.kind, "mouse-return")
     }
 
+    func testDropAfterResizeKeepsWidthsAndKeyboardSwapAndUndoAgree() {
+        dragEdge()
+        tick(); tick()
+        XCTAssertTrue(adopted)
+        let resized = system.frames
+        mouse(.leftMouseDown, at: CGPoint(x: 1400, y: 20))
+        mouse(.leftMouseDragged, at: CGPoint(x: 700, y: 200))
+        system.frames[WindowID(2)] = CGRect(x: 500, y: 180, width: 720, height: 1080)
+        mouse(.leftMouseUp, at: CGPoint(x: 700, y: 200))
+        tick(); tick()
+        XCTAssertEqual(coordinator.lastResult?.kind, "mouse-swap")
+        XCTAssertEqual(system.frames[WindowID(2)], CGRect(x: 0, y: 0, width: 720, height: 1080))
+        XCTAssertEqual(system.frames[WindowID(1)], CGRect(x: 720, y: 0, width: 1200, height: 1080))
+        let swapped = system.frames
+        system.focused = WindowID(1)
+        _ = coordinator.edit(.swap(.left), source: "test")
+        drain()
+        XCTAssertEqual(system.frames, resized)
+        _ = coordinator.edit(.undo, source: "test")
+        drain()
+        XCTAssertEqual(system.frames, swapped)
+    }
+
     /// Window 2, dragged by its title bar, is released with the pointer over window 1 while its center is over no tile: it swaps.
     func testADropSwapsWithTheTileUnderThePointer() {
         mouse(.leftMouseDown, at: CGPoint(x: 1160, y: 20))

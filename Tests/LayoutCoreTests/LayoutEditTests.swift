@@ -62,10 +62,70 @@ final class LayoutEditTests: XCTestCase {
         }
     }
 
-    func testSwapExchangesLeavesOnly() {
-        let l = LayoutEdit.swap(a, c, in: row)
-        XCTAssertEqual(l.root, .split(.horizontal, children: [.leaf(c), .leaf(b), .leaf(a)], ratios: [1.0 / 3, 1.0 / 3, 1.0 / 3]))
-        XCTAssertEqual(LayoutEdit.swap(a, WindowID(99), in: row), row)
+    func testSwapCarriesNonAdjacentSharesAndRestoresThemOnReturn() {
+        let prior = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b), .leaf(c)], ratios: [0.5, 0.3, 0.2]))
+        let swapped = LayoutEdit.swap(a, c, in: prior)
+        XCTAssertEqual(swapped.root, .split(.horizontal, children: [.leaf(c), .leaf(b), .leaf(a)], ratios: [0.2, 0.3, 0.5]))
+        XCTAssertEqual(LayoutEdit.swap(a, c, in: swapped), prior)
+        XCTAssertEqual(LayoutEdit.swap(a, WindowID(99), in: prior), prior)
+    }
+
+    func testSwapRepairsMismatchedSharesBeforeExchangingSiblings() {
+        for ratios: [Double] in [[], [1], [0.7, 0.3, 1]] {
+            let prior = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: ratios))
+            XCTAssertEqual(LayoutEdit.swap(a, b, in: prior).root, .split(.horizontal, children: [.leaf(b), .leaf(a)], ratios: [0.5, 0.5]))
+        }
+    }
+
+    func testSwapKeepsHeightsWithinAColumnAndSlotsAcrossSplits() {
+        let column = LayoutNode.split(.vertical, children: [.leaf(b), .leaf(c)], ratios: [0.6, 0.4])
+        let prior = Layout(root: .split(.horizontal, children: [.leaf(a), column], ratios: [0.65, 0.35]))
+        let before = rects(prior)
+        let within = rects(LayoutEdit.swap(b, c, in: prior))
+        XCTAssertEqual(within[a], before[a])
+        XCTAssertEqual(within[b]?.height, before[b]?.height)
+        XCTAssertEqual(within[c]?.height, before[c]?.height)
+        XCTAssertEqual(within[c]?.minY, before[b]?.minY)
+        let across = rects(LayoutEdit.swap(a, b, in: prior))
+        XCTAssertEqual(across[a], before[b])
+        XCTAssertEqual(across[b], before[a])
+        XCTAssertEqual(across[c], before[c])
+    }
+
+    func testSwapInGridKeepsOtherRowAndAutomaticShape() {
+        let top = LayoutNode.split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3])
+        let bottom = LayoutNode.split(.horizontal, children: [.leaf(c), .leaf(d)], ratios: [0.4, 0.6])
+        let prior = Layout(root: .split(.vertical, children: [top, bottom], ratios: [0.55, 0.45]), automaticShape: true)
+        let swapped = LayoutEdit.swap(a, b, in: prior)
+        XCTAssertTrue(swapped.automaticShape)
+        XCTAssertEqual(swapped.root?.box?.children[1], bottom)
+        XCTAssertEqual(rects(swapped)[a]?.width, rects(prior)[a]?.width)
+        let across = LayoutEdit.swap(a, c, in: prior)
+        XCTAssertEqual(rects(across)[b], rects(prior)[b])
+        XCTAssertEqual(rects(across)[d], rects(prior)[d])
+        XCTAssertEqual(LayoutEdit.swap(c, a, in: across), prior)
+    }
+
+    func testSwapKeepsTheAllocationBehindAWidthLimit() {
+        let prior = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.8, 0.2]))
+        let swapped = LayoutEdit.swap(a, b, in: prior)
+        var options = PlannerOptions()
+        options.limitWindowWidth = true
+        options.screenHeight = 1440
+        let screen = CGRect(x: 0, y: 30, width: 5120, height: 1410)
+        let minimums: [WindowID: SizeKnowledge] = [b: .known(CGSize(width: 1200, height: 300))]
+        guard case .fits(let plan) = Planner.fit(swapped, in: screen, constraints: minimums, options: options) else { return XCTFail() }
+        XCTAssertEqual(plan.rects[b]?.width, 1200)
+        XCTAssertEqual(plan.allocatedRects[a]?.width, 3920)
+        XCTAssertEqual(plan.rects[a]?.width, 2880)
+        XCTAssertEqual(swapped.root?.box?.ratios, [0.2, 0.8])
+    }
+
+    func testSwapInAccordionRestoresWindowSharesWhenTiled() throws {
+        let prior = Layout(root: .accordion(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.65, 0.35]))
+        let swapped = LayoutEdit.swap(a, b, in: prior)
+        let tiled = try XCTUnwrap(LayoutEdit.toggleAccordion(of: a, in: swapped))
+        XCTAssertEqual(tiled.root, .split(.horizontal, children: [.leaf(b), .leaf(a)], ratios: [0.35, 0.65]))
     }
 
     func testSwapKeepsLeftoverHeightOnTheSameWindow() {
@@ -80,7 +140,8 @@ final class LayoutEditTests: XCTestCase {
         guard case .fits(let plan) = Planner.fit(swapped, in: work, constraints: [:]) else { return XCTFail() }
         XCTAssertEqual(plan.rects[a]?.height, 440)
         XCTAssertEqual(plan.rects[b]?.height, 949)
-        XCTAssertEqual(plan.rects[a]!.minX, 700, accuracy: 1)
+        XCTAssertEqual(plan.rects[a]!.minX, 812, accuracy: 1)
+        XCTAssertEqual(plan.rects[a]!.width, 700, accuracy: 1)
         XCTAssertEqual(plan.rects[b]!.minX, 0, accuracy: 1)
     }
 

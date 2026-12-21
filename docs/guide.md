@@ -122,6 +122,10 @@ When automatic arrangement is on, you can edit tiled windows with the mouse:
 - Drag a window by its title bar and release the mouse button with the pointer over another tiled window to swap them.
 - Release it anywhere else to put the window back.
 
+When you swap two windows in the same row or column with the mouse or keyboard, each keeps its saved share of the width or height. A window assigned 65% of a row keeps that share on the other side. App size limits, LazySpace's width limit and overlapping windows in a fold or accordion can affect the size you see.
+
+Across separate splits, the windows take each other's places. For example, when a full-height window on the left swaps with the top-right window, the bottom-right window stays in its slot. The whole right column may widen to accommodate the new window's minimum width.
+
 Clicking alone never changes the layout. If a tiled window is resized another way, such as a double-click on its title bar or by the app itself, LazySpace puts it back. To fill the work area, press `⌥Z`.
 
 ### Rows and wide screens

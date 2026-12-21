@@ -2644,13 +2644,14 @@ final class CoordinatorTests: XCTestCase {
 
     /// Swap finds its neighbor in a row that does not fit from the shape it is shown in, and swaps the windows in the saved row.
     func testSwapInARowThatDoesNotFitReordersTheSavedRow() {
-        arrangeFoldedRowOfThree()
+        arrangeFoldedRowOfThree(ratios: [0.5, 0.2, 0.3])
         system.focused = WindowID(1)
         guard case .started = coordinator.edit(.swap(.right), source: "test") else { return XCTFail("swap refused") }
         drain()
         XCTAssertEqual(coordinator.lastResult?.outcome, .complete, coordinator.lastResult?.message ?? "")
         XCTAssertEqual(coordinator.state.layouts["7"]?.windowIDs, [WindowID(2), WindowID(1), WindowID(3)])
         XCTAssertEqual(coordinator.state.layouts["7"]?.root?.box?.accordion, false, "still saved as a split")
+        XCTAssertEqual(coordinator.state.layouts["7"]?.root?.box?.ratios, [0.2, 0.5, 0.3])
         XCTAssertEqual(system.frames[WindowID(2)]?.minX, 0, "the swapped window takes the leading edge")
     }
 
