@@ -36,6 +36,7 @@ enum AXFrameWriter {
         }
 
         func failure(_ e: AXFailure, label: String) -> WriteResult {
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || isGone() { return .gone }
             if e == .cannotComplete { return .timedOut }
             return .rejected("\(label): \(e.label)")
@@ -55,7 +56,7 @@ enum AXFrameWriter {
                 guard shouldContinue() else { return .interrupted }
                 if let e = step() {
                     let outcome = failure(e, label: label)
-                    if outcome == .gone || outcome == .timedOut { return outcome }
+                    if outcome == .permissionLost || outcome == .gone || outcome == .timedOut { return outcome }
                     rejected[label] = e.label
                 } else {
                     rejected[label] = nil
@@ -64,10 +65,11 @@ enum AXFrameWriter {
             return rejected.isEmpty ? .issued : .rejected(rejected.keys.sorted().map { "\($0): \(rejected[$0]!)" }.joined(separator: ", "))
         }()
         // Restore even after a timeout, since the app may still apply the change.
-        let restoreFailure = wasEnhanced && !unsupported ? setEnhancedUI(true) : nil
+        let restoreFailure = wasEnhanced && !unsupported && disableFailure != .apiDisabled ? setEnhancedUI(true) : nil
         logger.debug("frame write enhanced=\(wasEnhanced, privacy: .public) disable=\(String(describing: disableFailure), privacy: .public) frame=\(String(describing: result), privacy: .public) restore=\(String(describing: restoreFailure), privacy: .public)")
         if let e = restoreFailure {
             let restoreResult = failure(e, label: "AXEnhancedUserInterface restore")
+            if result == .permissionLost || restoreResult == .permissionLost { return .permissionLost }
             if result == .gone || restoreResult == .gone { return .gone }
             if result == .timedOut || restoreResult == .timedOut { return .timedOut }
             return .rejected("AXEnhancedUserInterface restore: \(e.label); frame: \(result)")

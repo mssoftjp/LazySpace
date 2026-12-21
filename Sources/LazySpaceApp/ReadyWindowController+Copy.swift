@@ -26,7 +26,9 @@ extension ReadyWindowController {
                                      window: exclusion.window.id, appID: identifier(exclusion.window.app)))
         }
         for app in snapshot.unobservedApps {
-            rows.append(InspectorRow(app: shownApp(app, name: name), eligibility: noResponseShort, toolTip: noResponseVerdict, appID: identifier(app)))
+            let unavailable = snapshot.accessUnavailableApps?.contains(app) == true
+            rows.append(InspectorRow(app: shownApp(app, name: name), eligibility: unavailable ? accessibilityShort : noResponseShort,
+                                     toolTip: unavailable ? SettingsCopy.accessHelp : noResponseVerdict, appID: identifier(app)))
         }
         return rows
     }

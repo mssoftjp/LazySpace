@@ -97,6 +97,7 @@ public final class MacWindowSystem: WindowSystem {
         var windows: [ObservedWindow] = []
         var cache: [WindowID: Cached] = [:]
         var unresponsive = false
+        var accessUnavailable = false
     }
 
     public func snapshot() -> Snapshot { snapshot(limitingTo: nil) }
@@ -187,13 +188,14 @@ public final class MacWindowSystem: WindowSystem {
         DispatchQueue.concurrentPerform(iterations: apps.count) { i in
             let (pid, app) = apps[i]
             let bundleID = app.bundleIdentifier ?? ObservedWindow.unidentifiedAppName(pid: pid)
-            let appElement = AXElement.application(pid: pid)
+            let access = AXObservationAccess()
+            let appElement = AXElement.application(pid: pid).observing(access)
             appElement.setMessagingTimeout(readTimeout)
             var out = AppObservation()
             let budget = AXReadBudget(timeout: readTimeout, deadline: deadline)
             // With a deadline, each request's limit is cut to the remaining time; false when none is left (not finished).
             func limit(_ element: AXElement) -> Bool {
-                budget.prepare(element)
+                !access.disabled && budget.prepare(element)
             }
             guard limit(appElement) else {
                 out.unresponsive = true
@@ -259,7 +261,7 @@ public final class MacWindowSystem: WindowSystem {
                     let identifier = w.string(kAXIdentifierAttribute) ?? ""
                     out.windows.append(ObservedWindow(id: id, pid: pid, app: bundleID, frame: frame, membership: m, kind: kind, detail: "\(role)/\(subrole) layer=\(layer)", subrole: subrole, stackOrder: stackOrder[wid] ?? Int.max, title: title,
                                                       identifier: identifier, fullScreenButtonEnabled: fullscreenButtonEnabled))
-                    out.cache[id] = Cached(element: budget.prepareForCaching(w), app: appElement, pid: pid, bundleID: bundleID,
+                    out.cache[id] = Cached(element: budget.prepareForCaching(w).observing(nil), app: appElement.observing(nil), pid: pid, bundleID: bundleID,
                                            observedSpace: m == .current ? active : nil)
                     return true
                 }
@@ -303,25 +305,45 @@ public final class MacWindowSystem: WindowSystem {
                     }
                 }
             }
+            if access.disabled {
+                out.accessUnavailable = true
+                out.unresponsive = true
+            }
             collect.lock(); observations[i] = out; collect.unlock()
         }
 
         var windows: [ObservedWindow] = []
         var unobserved: [String] = []
         var newCache: [WindowID: Cached] = [:]
+        var unavailable: [String] = []
+        var unavailablePIDs = Set<pid_t>()
         for (entry, obs) in zip(apps, observations) {
             guard let obs else { continue }
-            if obs.unresponsive { unobserved.append(entry.app.bundleIdentifier ?? ObservedWindow.unidentifiedAppName(pid: entry.pid)) }
+            let identifier = entry.app.bundleIdentifier ?? ObservedWindow.unidentifiedAppName(pid: entry.pid)
+            if obs.unresponsive { unobserved.append(identifier) }
+            if obs.accessUnavailable {
+                unavailable.append(identifier)
+                unavailablePIDs.insert(entry.pid)
+                continue
+            }
             windows.append(contentsOf: obs.windows)
             newCache.merge(obs.cache) { _, new in new }
         }
         lock.lock()
+        if !unavailablePIDs.isEmpty { cache = cache.filter { !unavailablePIDs.contains($0.value.pid) } }
         for (k, v) in newCache { cache[k] = v }
         // Do not keep elements of closed windows (only when the list was read; windows on other Spaces are listed and stay).
         for id in Self.closedCacheEntries(Set(cache.keys), allWindows: fullList.map { Set($0.keys) }) { cache[id] = nil }
         lock.unlock()
-        return Snapshot(trusted: true, spaceID: active, workArea: workArea, windows: windows, spaceObservationAvailable: spaceObservationAvailable, unobservedApps: unobserved,
+        var snapshot = Snapshot(trusted: true, spaceID: active, workArea: workArea, windows: windows, spaceObservationAvailable: spaceObservationAvailable, unobservedApps: unobserved,
                         windowListAvailable: fullList != nil && !lockedAtStart && !ScreenLock.isLocked())
+        snapshot.accessUnavailableApps = unavailable.isEmpty ? nil : unavailable
+        if !unavailable.isEmpty, snapshot.windowListAvailable {
+            snapshot.accessUnavailableWindowIDs = cgWindows.compactMap { id, record in
+                unavailablePIDs.contains(record.pid) ? id : nil
+            }.sorted()
+        }
+        return snapshot
     }
 
     /// An entry of an app's window list that is its application element (seen while the screen is locked) means the app did not list its windows.
@@ -450,6 +472,7 @@ public final class MacWindowSystem: WindowSystem {
         switch c.element.frame() {
         case .success(let f): return .frame(f)
         case .failure(let e):
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || !WindowList.exists(id.raw) {
                 lock.lock(); cache[id] = nil; lock.unlock()
                 return .gone
@@ -470,6 +493,7 @@ public final class MacWindowSystem: WindowSystem {
         }
         switch Self.frame(c, deadline: deadline) {
         case .success(let f): return .frame(f)
+        case .failure(.apiDisabled): return .permissionLost
         case .failure(let e): return e == .invalidElement || !WindowList.exists(id.raw) ? .gone : .failed(e.label)
         }
     }
@@ -483,6 +507,7 @@ public final class MacWindowSystem: WindowSystem {
         switch c.element.frame() {
         case .success(let f): current = f
         case .failure(let e):
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || !WindowList.exists(id.raw) { return .gone }
             if e == .cannotComplete { return .timedOut }
             return .rejected(e.label)
@@ -494,8 +519,16 @@ public final class MacWindowSystem: WindowSystem {
         guard shouldContinue() else { return .interrupted }
         guard let c = cached(id) else { return WindowList.exists(id.raw) ? .rejected(L(.macWindowSystemTheWindowHasNotBeen)) : .gone }
         c.app.setMessagingTimeout(timeout)
+        var enhanced: Bool?
+        if suppressAXAnimations {
+            switch c.app.copyAttribute("AXEnhancedUserInterface") {
+            case .failure(.apiDisabled): return .permissionLost
+            case .success(let value): enhanced = (value as? NSNumber)?.boolValue
+            case .failure: break
+            }
+        }
         return AXFrameWriter.write(current: currentFrame, target: frame, bounds: Self.displayFrame(holding: currentFrame, and: frame),
-            enhancedUI: { self.suppressAXAnimations ? c.app.bool("AXEnhancedUserInterface") : nil },
+            enhancedUI: { enhanced },
             setEnhancedUI: { value in
                 let error = AXUIElementSetAttributeValue(c.app.raw, "AXEnhancedUserInterface" as CFString,
                                                         value ? kCFBooleanTrue : kCFBooleanFalse)
@@ -545,6 +578,7 @@ public final class MacWindowSystem: WindowSystem {
         guard activateIf() else { return notActivated(.rejected(L(.macWindowSystemTheOperationWasInterruptedBefore))) }
         c.app.setMessagingTimeout(timeout)
         let err = AXUIElementPerformAction(c.element.raw, kAXRaiseAction as CFString)
+        if err == .apiDisabled { return notActivated(.permissionLost) }
         if err == .invalidUIElement || !WindowList.exists(id.raw) { return notActivated(.gone) }
         // AXRaise may have arrived, but no activation was queued.
         if err == .cannotComplete { return notActivated(.timedOut) }
@@ -567,6 +601,7 @@ public final class MacWindowSystem: WindowSystem {
         c.app.setMessagingTimeout(timeout)
         switch c.element.copyAttribute(kAXCloseButtonAttribute) {
         case .failure(let e):
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || !WindowList.exists(id.raw) { return .gone }
             if e == .cannotComplete { return .timedOut }
             return .rejected(L(.macWindowSystemTheWindowHasNoClose(e.label)))
@@ -574,6 +609,7 @@ public final class MacWindowSystem: WindowSystem {
             let button = unsafeBitCast(v, to: AXUIElement.self)
             guard shouldContinue() else { return .interrupted }
             let err = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            if err == .apiDisabled { return .permissionLost }
             if err == .cannotComplete { return .timedOut }
             if err != .success { return .rejected(AXFailure(err).label) }
             return .issued
@@ -587,6 +623,7 @@ public final class MacWindowSystem: WindowSystem {
         let name = attribute == .fullscreen ? "AXFullScreen" : kAXMinimizedAttribute
         switch c.element.copyAttribute(name) {
         case .failure(let e):
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || !WindowList.exists(id.raw) { return .gone }
             if e == .cannotComplete { return .timedOut }
             return .rejected(L(.macWindowSystemCouldNotReadTheWindow(e.label)))
@@ -594,6 +631,7 @@ public final class MacWindowSystem: WindowSystem {
             let now = (v as? NSNumber)?.boolValue ?? false
             guard shouldContinue() else { return .interrupted }
             let err = AXUIElementSetAttributeValue(c.element.raw, name as CFString, now ? kCFBooleanFalse : kCFBooleanTrue)
+            if err == .apiDisabled { return .permissionLost }
             if err == .cannotComplete { return .timedOut }
             if err == .success { return .issued }
             // For apps that do not accept the attribute write, press the button like the user would (full-screen or minimize button).
@@ -602,6 +640,7 @@ public final class MacWindowSystem: WindowSystem {
             guard case .success(let b) = c.element.copyAttribute(buttonName) else { return .rejected(AXFailure(err).label) }
             guard shouldContinue() else { return .interrupted }
             let pressed = AXUIElementPerformAction(unsafeBitCast(b, to: AXUIElement.self), kAXPressAction as CFString)
+            if pressed == .apiDisabled { return .permissionLost }
             if pressed == .cannotComplete { return .timedOut }
             if pressed != .success { return .rejected(AXFailure(pressed).label) }
             return .issued
@@ -616,6 +655,7 @@ public final class MacWindowSystem: WindowSystem {
         // Absolute assignment only. A button fallback could reverse a state that changed after the read.
         let error = AXUIElementSetAttributeValue(c.element.raw, name as CFString, value ? kCFBooleanTrue : kCFBooleanFalse)
         if error == .success { return .issued }
+        if error == .apiDisabled { return .permissionLost }
         if error == .cannotComplete { return .timedOut }
         if error == .invalidUIElement { return .gone }
         return .rejected(AXFailure(error).label)
@@ -694,8 +734,19 @@ public final class MacWindowSystem: WindowSystem {
         let cgWindows = fullList ?? [:]
         var windows: [ObservedWindow] = []
         var unobserved: [String] = []
+        var inaccessible: [UInt32] = []
+        var disabledApps = Set<String>()
         for id in ids.sorted() {
-            guard let c = retained(id, on: space, deadline: deadline) else {
+            let access = AXObservationAccess()
+            defer {
+                if access.disabled, let record = cgWindows[id.raw] {
+                    let app = NSRunningApplication(processIdentifier: record.pid)?.bundleIdentifier ?? ObservedWindow.unidentifiedAppName(pid: record.pid)
+                    inaccessible.append(id.raw)
+                    disabledApps.insert(app)
+                    if !unobserved.contains(app) { unobserved.append(app) }
+                }
+            }
+            guard let c = retained(id, on: space, deadline: deadline, observing: access) else {
                 if Date() >= deadline { unobserved.append("deadline"); break }
                 continue
             }
@@ -711,8 +762,12 @@ public final class MacWindowSystem: WindowSystem {
                   let subrole = read({ Self.strictString(c.element, kAXSubroleAttribute) }),
                   let minimized = read({ Self.strictBool(c.element, kAXMinimizedAttribute) }),
                   let fullscreen = read({ Self.strictBool(c.element, "AXFullScreen") }),
-                  let fullscreenButton = Self.strictFullscreenButtonEnabled(c, deadline: deadline),
-                  case .success(let frame) = Self.frame(c, deadline: deadline) else { unobserved.append(c.bundleID); continue }
+                  let fullscreenButton = Self.strictFullscreenButtonEnabled(c, deadline: deadline) else { unobserved.append(c.bundleID); continue }
+            let frameRead = Self.frame(c, deadline: deadline)
+            guard case .success(let frame) = frameRead else {
+                unobserved.append(c.bundleID)
+                continue
+            }
             // The same tests as observing a visible Space (AXDialog with a zoom button, resizable windows).
             let dialogHasZoom = subrole == kAXDialogSubrole && Self.within(deadline, c) && {
                 if case .success = c.element.copyAttribute(kAXZoomButtonAttribute) { return true }
@@ -720,14 +775,20 @@ public final class MacWindowSystem: WindowSystem {
             }()
             let resizable = !fullscreenButton && Self.within(deadline, c)
                 && Self.isResizable(c.element, limit: { _ in Self.within(deadline, c) }) == true
+            guard !access.disabled else { continue }
             let kind = ObservedWindow.Kind.observed(
                 hiddenApp: app.isHidden, minimized: minimized, fullscreen: fullscreen, layer: record.layer,
                 role: role, subrole: subrole, dialogHasZoomButton: dialogHasZoom, fullscreenButtonEnabled: fullscreenButton, resizable: resizable)
             windows.append(ObservedWindow(id: id, pid: c.pid, app: c.bundleID, frame: frame, membership: membership, kind: kind,
                                           detail: "\(role)/\(subrole) layer=\(record.layer) hidden-space", subrole: subrole, stackOrder: Int.max, title: ""))
         }
-        return Snapshot(trusted: true, spaceID: space, workArea: display.workArea, windows: windows, spaceObservationAvailable: true, unobservedApps: unobserved,
-                        windowListAvailable: fullList != nil && !ScreenLock.isLocked())
+        var snapshot = Snapshot(trusted: true, spaceID: space, workArea: display.workArea, windows: windows, spaceObservationAvailable: true,
+                                unobservedApps: unobserved, windowListAvailable: fullList != nil && !ScreenLock.isLocked())
+        if !inaccessible.isEmpty {
+            snapshot.accessUnavailableApps = disabledApps.sorted()
+            snapshot.accessUnavailableWindowIDs = inaccessible
+        }
+        return snapshot
     }
 
     /// Frame of a window on a Space other than the current one, using only elements observed on that Space; not read after the deadline.
@@ -735,6 +796,7 @@ public final class MacWindowSystem: WindowSystem {
         guard let c = retained(id, on: space, deadline: deadline) else { return WindowList.exists(id.raw) ? .failed(L(.macWindowSystemTheWindowCantBeRead)) : .gone }
         switch Self.frame(c, deadline: deadline) {
         case .success(let f): return .frame(f)
+        case .failure(.apiDisabled): return .permissionLost
         case .failure(let e): return e == .invalidElement || !WindowList.exists(id.raw) ? .gone : .failed(e.label)
         }
     }
@@ -750,6 +812,7 @@ public final class MacWindowSystem: WindowSystem {
         switch Self.frame(c, deadline: deadline) {
         case .success(let f): current = f
         case .failure(let e):
+            if e == .apiDisabled { return .permissionLost }
             if e == .invalidElement || !WindowList.exists(id.raw) { return .gone }
             return e == .cannotComplete ? .timedOut : .rejected(e.label)
         }
@@ -762,10 +825,11 @@ public final class MacWindowSystem: WindowSystem {
     }
 
     /// The element observed on that Space, only if the window ID has not changed (not reused by another window).
-    private func retained(_ id: WindowID, on space: UInt64, deadline: Date) -> Cached? {
+    private func retained(_ id: WindowID, on space: UInt64, deadline: Date, observing access: AXObservationAccess? = nil) -> Cached? {
         lock.lock(); let c = cache[id]; lock.unlock()
-        guard let c, c.observedSpace == space, let record = WindowList.all()[id.raw], record.pid == c.pid,
-              Self.within(deadline, c), c.element.windowID() == id.raw else { return nil }
+        guard var c, c.observedSpace == space, let record = WindowList.all()[id.raw], record.pid == c.pid else { return nil }
+        c.element = c.element.observing(access)
+        guard Self.within(deadline, c), c.element.windowID() == id.raw else { return nil }
         return c
     }
 
@@ -826,7 +890,7 @@ public final class MacWindowSystem: WindowSystem {
         switch c.element.copyAttribute(kAXFullScreenButtonAttribute) {
         case .success(let raw):
             guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { return false }
-            let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self))
+            let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self)).observing(c.element.observation)
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0.01 else { return nil }
             button.setMessagingTimeout(remaining)
@@ -870,6 +934,7 @@ public final class MacWindowSystem: WindowSystem {
         guard shouldContinue() else { return .interrupted }
         switch c.element.setPosition(origin) {
         case nil: return .issued
+        case .apiDisabled?: return .permissionLost
         case .invalidElement?: return .gone
         case .cannotComplete?: return .timedOut
         case let failure?: return .rejected(failure.label)
@@ -932,13 +997,16 @@ public final class MacWindowSystem: WindowSystem {
     /// `limit` cuts the request limit to the remaining time (nil once exhausted).
     static func isResizable(_ window: AXElement, limit: (AXElement) -> Bool = { _ in true }) -> Bool? {
         var settable: DarwinBoolean = false
-        guard AXUIElementIsAttributeSettable(window.raw, kAXSizeAttribute as CFString, &settable) == .success else { return nil }
+        guard window.observation?.disabled != true else { return nil }
+        let result = AXUIElementIsAttributeSettable(window.raw, kAXSizeAttribute as CFString, &settable)
+        window.observation?.record(result)
+        guard result == .success else { return nil }
         guard settable.boolValue else { return false }
         guard limit(window) else { return nil }
         switch window.copyAttribute(kAXZoomButtonAttribute) {
         case .success(let raw):
             guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { return false }
-            let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self))
+            let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self)).observing(window.observation)
             guard limit(button) else { return nil }
             // The zoom button is enabled only when read as enabled (no value or unreadable is not enabled).
             switch button.copyAttribute(kAXEnabledAttribute) {
@@ -956,7 +1024,7 @@ public final class MacWindowSystem: WindowSystem {
     private static func fullscreenButtonEnabled(_ window: AXElement, limit: (AXElement) -> Bool = { _ in true }) -> Bool {
         guard case .success(let raw) = window.copyAttribute(kAXFullScreenButtonAttribute),
               CFGetTypeID(raw) == AXUIElementGetTypeID() else { return false }
-        let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self))
+        let button = AXElement(raw: unsafeBitCast(raw, to: AXUIElement.self)).observing(window.observation)
         guard limit(button) else { return true }
         return button.bool(kAXEnabledAttribute) ?? true
     }

@@ -8,6 +8,16 @@ import XCTest
 /// When an app returns no window list, tells "it has no windows" apart from "it could not be read",
 /// so windows of an unreadable app are not dropped from the layout as closed.
 final class WindowListFailureTests: XCTestCase {
+    func testAccessFailureIsConfinedToOneObservation() {
+        let observation = AXObservationAccess()
+        observation.record(.cannotComplete)
+        XCTAssertFalse(observation.disabled)
+        observation.record(.apiDisabled)
+        observation.record(.success)
+        XCTAssertTrue(observation.disabled)
+        XCTAssertFalse(AXObservationAccess().disabled)
+    }
+
     func testOnlyAnswersThatMeanNoWindowsCountAsObserved() {
         for listed in [true, false] {
             XCTAssertTrue(MacWindowSystem.windowListUnobserved(.cannotComplete, listedBefore: listed, failuresWithoutList: 3))

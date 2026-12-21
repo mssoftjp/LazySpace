@@ -145,7 +145,7 @@ case "direct-move":
             switch system.raise(WindowID(wid), timeout: 1.0, activateIf: isCurrent, activated: { pid in report(pid.map { .requested($0) } ?? .abandoned) }) {
             case .issued: return .issued
             case .timedOut: return .unknown
-            case .gone, .rejected: return .refused
+            case .gone, .rejected, .permissionLost: return .refused
             }
         }, focusedWindow: { system.focusedWindowID()?.raw })
     }
@@ -241,7 +241,7 @@ case "direct-switch":
         switch system.raise(WindowID(wid), timeout: 1.0, activateIf: isCurrent, activated: { pid in report(pid.map { .requested($0) } ?? .abandoned) }) {
         case .issued: return .issued
         case .timedOut: return .unknown
-        case .gone, .rejected: return .refused
+        case .gone, .rejected, .permissionLost: return .refused
         }
     }, focusedWindow: { system.focusedWindowID()?.raw })
     guard let far = control.spaceID(atIndex: index) else { print("no such space: \(index)"); exit(2) }

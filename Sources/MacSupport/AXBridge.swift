@@ -56,9 +56,25 @@ public enum AXFailure: Error, Equatable {
     }
 }
 
-/// A thin AXUIElement wrapper. Never reads titles or content.
+/// Local to a single synchronous app observation. Even optional attribute reads can report loss of access.
+final class AXObservationAccess {
+    private(set) var disabled = false
+
+    func record(_ error: AXError) {
+        if error == .apiDisabled { disabled = true }
+    }
+}
+
+/// A thin AXUIElement wrapper.
 public struct AXElement {
     public let raw: AXUIElement
+    var observation: AXObservationAccess?
+
+    func observing(_ access: AXObservationAccess?) -> AXElement {
+        var copy = self
+        copy.observation = access
+        return copy
+    }
 
     public init(raw: AXUIElement) { self.raw = raw }
 
@@ -74,8 +90,10 @@ public struct AXElement {
         #if LAZYSPACE_PERF
         ObservationMetrics.record("axRead")
         #endif
+        if observation?.disabled == true { return .failure(.apiDisabled) }
         var value: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(raw, name as CFString, &value)
+        observation?.record(err)
         guard err == .success, let value else { return .failure(AXFailure(err == .success ? .noValue : err)) }
         return .success(value)
     }
@@ -101,7 +119,7 @@ public struct AXElement {
         case .success(let v):
             // Anything but a list of elements is a failed read, never "no windows" (which would let a saved layout lose this app's windows).
             guard let array = v as? [AnyObject], array.allSatisfy({ CFGetTypeID($0) == AXUIElementGetTypeID() }) else { return .failure(.other(AXError.failure.rawValue)) }
-            return .success(array.map { AXElement(raw: unsafeBitCast($0, to: AXUIElement.self)) })
+            return .success(array.map { AXElement(raw: unsafeBitCast($0, to: AXUIElement.self)).observing(observation) })
         }
     }
 
@@ -166,7 +184,9 @@ public struct AXElement {
     public func windowIDLookup() -> Result<CGWindowID, AXFailure> {
         guard let fn = PrivateSymbols.axUIElementGetWindow else { return .failure(.notImplemented) }
         var wid: CGWindowID = 0
+        if observation?.disabled == true { return .failure(.apiDisabled) }
         let err = fn(raw, &wid)
+        observation?.record(err)
         guard err == .success else { return .failure(AXFailure(err)) }
         guard wid != 0 else { return .failure(.other(AXError.noValue.rawValue)) }
         return .success(wid)

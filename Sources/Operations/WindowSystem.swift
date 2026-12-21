@@ -181,6 +181,10 @@ public struct Snapshot: Equatable, Codable {
     public var spaceObservationAvailable: Bool
     /// Apps (bundle IDs) that returned no window list in time, kept so targets never shrink silently.
     public var unobservedApps: [String]
+    /// Subset reporting an explicit AX API-disabled error, separate from transient failures.
+    public var accessUnavailableApps: [String]?
+    /// Window-server evidence, independent of AX. Nil when ownership could not be established.
+    public var accessUnavailableWindowIDs: [UInt32]?
     /// Whether the OS's full window list was read. Without it, an invisible window is no evidence of closing.
     public var windowListAvailable: Bool
 
@@ -197,12 +201,14 @@ public struct Snapshot: Equatable, Codable {
 }
 
 public enum FrameRead: Equatable {
+    case permissionLost
     case frame(CGRect)
     case gone
     case failed(String)
 }
 
 public enum WriteResult: Equatable {
+    case permissionLost
     case issued
     case gone
     case rejected(String)

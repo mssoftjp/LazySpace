@@ -797,7 +797,7 @@ final class Coordinator {
                                      activated: { pid in report(pid.map { .requested($0) } ?? .abandoned) }) {
             case .issued: return .issued
             case .timedOut: return .unknown // the request may reach the app and take effect late
-            case .gone, .rejected: return .refused
+            case .gone, .rejected, .permissionLost: return .refused
             }
         }, focusedWindow: { [weak self] in self?.system.focusedWindowID()?.raw })
         discardLayoutsFromOtherSession()
@@ -1768,6 +1768,9 @@ final class Coordinator {
             // Windows left unplaced are inserted again by the same rule the next time this Space is quiet.
             for t in result.targets where result.outcome == .complete || t.status == .gone {
                 for key in waitingBySpace.keys { waitingBySpace[key]?.remove(t.id) }
+            }
+            if let bounds = failedIntegrateBounds, result.stopReason == .permissionLost {
+                observationBackoff.note(adding, frames: bounds, now: backoffClock())
             }
             if let bounds = failedIntegrateBounds,
                Self.countsAsIntegrateFailure(kind: kind, outcome: result.outcome, stopReason: result.stopReason) {
@@ -3238,6 +3241,9 @@ final class Coordinator {
                 result.issued = 1
                 return result
             case .gone: return OperationResult.note(kind: kind, spaceID: system.currentSpaceID(), message: L(.coordinatorTheWindowCouldNotBe), ok: false)
+            case .permissionLost:
+                let message = AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.coordinatorNotRunBecauseThePermission(AccessPane.name()))
+                return OperationResult.note(kind: kind, spaceID: system.currentSpaceID(), message: message, ok: false)
             case .timedOut: return OperationResult.note(kind: kind, spaceID: system.currentSpaceID(), message: L(.coordinatorTheAppDidNotRespond), ok: false)
             case .rejected(let why): return OperationResult.note(kind: kind, spaceID: system.currentSpaceID(), message: L(.coordinatorTheAppRejectedTheRequest(why)), ok: false)
             }
@@ -3291,8 +3297,8 @@ final class Coordinator {
             }
             let resultCandidate: OperationResult
             let focused = target == nil || !requireFocus ? nil : frontWindowForEdit()
-            if !snap.trusted {
-                resultCandidate = refusal(.permissionLost, L(.coordinatorNotRunBecauseThePermission(AccessPane.name())))
+            if !snap.trusted || snap.accessUnavailableApps?.isEmpty == false {
+                resultCandidate = refusal(.permissionLost, AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.coordinatorNotRunBecauseThePermission(AccessPane.name())))
             } else if let reason = authorization.stopReason(system: system, control: control, snapshot: snap) {
                 resultCandidate = refusal(reason, L(.coordinatorNotRunBecauseThePause))
             } else if let target, (requireFocus && focused != target) || !snap.windows.contains(where: {
@@ -3563,6 +3569,9 @@ final class Coordinator {
             // While waiting on AX, keep Pause and the saved layout, without locking the UI's state reads.
             let ids = Set(prior.windowIDs)
             let snap = system.snapshot(limitingTo: ids, deadline: Date().addingTimeInterval(0.5))
+            if snap.accessUnavailableApps?.isEmpty == false {
+                return refuse(SettingsCopy.accessHelp)
+            }
             if !snap.unobservedApps.isEmpty {
                 let apps = snap.unobservedApps.map(AppNames.localized).joined(separator: Copy.listSeparator)
                 let resume = StatusMenuCopy.globalPauseTitle(paused: true)

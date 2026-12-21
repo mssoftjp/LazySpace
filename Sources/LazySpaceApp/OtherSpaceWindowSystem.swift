@@ -78,6 +78,13 @@ final class OtherSpaceWindowSystem: WindowSystem {
         let snap = mode == .hidden
             ? base.snapshot(ofHiddenSpace: space, windows: wanted, deadline: deadline)
             : base.snapshot(ofShownSpace: space, windows: wanted, deadline: deadline)
+        if snap.accessUnavailableApps?.isEmpty == false {
+            var blocked = unavailable
+            blocked.accessUnavailableApps = snap.accessUnavailableApps
+            blocked.accessUnavailableWindowIDs = snap.accessUnavailableWindowIDs
+            blocked.unobservedApps = snap.unobservedApps
+            return blocked
+        }
         let complete = wanted.allSatisfy { id in
             snap.windows.contains { $0.id == id && $0.membership == .current && $0.kind == .standard }
         }

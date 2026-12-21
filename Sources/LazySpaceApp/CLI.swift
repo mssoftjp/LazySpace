@@ -734,9 +734,13 @@ enum CLI {
         // IDs as `--window-id` takes them.
         for t in ins.targets { row(String(t.id.raw), ReadyWindowController.shownApp(t.app, name: name), sizeText(t.frame), ReadyWindowController.eligibleVerdict) }
         for e in ins.excluded { row(String(e.window.id.raw), ReadyWindowController.shownApp(e.window.app, name: name), sizeText(e.window.frame), ReadyWindowController.exclusionText(e)) }
-        for a in ins.snapshot.unobservedApps { row("-", ReadyWindowController.shownApp(a, name: name), "?", L(.cliNoResponseCouldNotReadWindows)) }
-        if ins.targets.isEmpty && ins.excluded.isEmpty { lines.append(ins.snapshot.trusted ? L(.cliNoWindows) : L(.cliCannotReadWindowsWithoutThe(AccessPane.name()))) }
-        let unobserved = ins.snapshot.unobservedApps.count
+        let unavailable = Set(ins.snapshot.accessUnavailableApps ?? [])
+        for a in ins.snapshot.unobservedApps {
+            row("-", ReadyWindowController.shownApp(a, name: name), "?", unavailable.contains(a)
+                ? ReadyWindowController.accessibilityShort : L(.cliNoResponseCouldNotReadWindows))
+        }
+        if ins.targets.isEmpty && ins.excluded.isEmpty && ins.snapshot.unobservedApps.isEmpty { lines.append(ins.snapshot.trusted ? L(.cliNoWindows) : L(.cliCannotReadWindowsWithoutThe(AccessPane.name()))) }
+        let unobserved = ins.snapshot.unobservedApps.filter { !unavailable.contains($0) }.count
         lines.append(unobserved == 0
                      ? L(.cliEligibleExcluded(ins.targets.count, ins.excluded.count))
                      : L(.cliEligibleExcludedNoResponse(ins.targets.count, ins.excluded.count, unobserved)))

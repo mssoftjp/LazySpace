@@ -95,6 +95,8 @@ A few commands have their own conditions:
 
 ### Why a window is excluded
 
+When an app’s Accessibility window list reports that the API is disabled, its identifier appears in the optional `inspection.snapshot.accessUnavailableApps` array as well as `unobservedApps`. When available, `accessUnavailableWindowIDs` lists numeric window IDs owned by those processes. This signal does not distinguish a pending permission decision from a denial. An absent field does not prove permission. The process-level `trusted` flag does not guarantee access to each app.
+
 If macOS fails to return the window list, `list-windows` exits with 1. Its JSON reports `internal-error` and keeps `inspection.snapshot.windowListAvailable` set to `false`. An empty Space still exits with 0.
 
 In `list-windows --json`, `excluded[].reason` is text for people. The structure says why: LazySpace checks `window.membership` first, then `window.kind`.

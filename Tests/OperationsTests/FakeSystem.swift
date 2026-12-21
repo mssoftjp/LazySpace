@@ -17,6 +17,7 @@ final class FakeSystem: WindowSystem {
     var writes: [(WindowID, CGRect)] = []
     var onWrite: ((FakeSystem, Int) -> Void)?
     private let frameLock = NSLock()
+    var deniedRead: Int?
     var onRead: ((FakeSystem, WindowID) -> Void)?
     var reads: [WindowID: Int] = [:]
     var suppliedFrames: [(WindowID, CGRect)] = []
@@ -89,6 +90,7 @@ final class FakeSystem: WindowSystem {
         frameLock.lock()
         reads[id, default: 0] += 1
         onRead?(self, id)
+        if reads[id] == deniedRead { frameLock.unlock(); return .permissionLost }
         if gone.contains(id) { frameLock.unlock(); return .gone }
         let frame = frames[id]
         frameLock.unlock()
@@ -115,11 +117,13 @@ final class FakeSystem: WindowSystem {
     }
 
     /// Runs in the middle of a write (after reading auxiliary attributes, before setting size and position).
+    var frameAccessDenied = false
     var betweenSetters: ((FakeSystem, WindowID) -> Void)?
     func writeFrame(_ id: WindowID, frame: CGRect, currentFrame: CGRect, timeout: TimeInterval, shouldContinue: @escaping () -> Bool) -> WriteResult {
         guard shouldContinue() else { return .interrupted }
         betweenSetters?(self, id)
         suppliedFrames.append((id, currentFrame))
+        if frameAccessDenied { return .permissionLost }
         return writeFrame(id, frame: frame, timeout: timeout, shouldContinue: shouldContinue)
     }
 }

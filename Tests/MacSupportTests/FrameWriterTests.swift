@@ -3,6 +3,19 @@ import Operations
 @testable import MacSupport
 
 final class FrameWriterTests: XCTestCase {
+    func testDisabledAPIStopsFrameWritesWithoutInferringClosure() {
+        for denied in ["size", "position"] {
+            var steps: [String] = []
+            let result = AXFrameWriter.write(current: .zero, target: CGRect(x: 10, y: 10, width: 100, height: 100),
+                enhancedUI: { true }, setEnhancedUI: { steps.append($0 ? "restore" : "disable"); return nil },
+                setPosition: { _ in steps.append("position"); return .apiDisabled },
+                setSize: { _ in steps.append("size"); return denied == "size" ? .apiDisabled : nil },
+                isGone: { true })
+            XCTAssertEqual(result, .permissionLost)
+            XCTAssertEqual(steps, denied == "size" ? ["disable", "size", "restore"] : ["disable", "size", "position", "restore"])
+        }
+    }
+
     func testFrameWriteEffects() {
         for (name, passed) in frameWriterChecks() { XCTAssertTrue(passed, name) }
     }

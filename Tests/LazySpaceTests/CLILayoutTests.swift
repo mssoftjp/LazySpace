@@ -64,6 +64,19 @@ final class CLILayoutTests: XCTestCase {
         ],
     ]
 
+    func testDisabledAccessIsNotReportedAsSlowOrEmpty() {
+        var inspection = Self.inspection()
+        inspection.targets = []
+        inspection.excluded = []
+        inspection.snapshot.accessUnavailableApps = inspection.snapshot.unobservedApps
+        let text = CLI.windowsText(inspection, name: { $0 })
+        XCTAssertTrue(text.contains(AccessPane.name()))
+        XCTAssertFalse(text.contains("No Response"))
+        XCTAssertFalse(text.contains("No windows"))
+        let rows = ReadyWindowController.listRows(inspection, waiting: [], waitingApplies: false, name: { $0 })
+        XCTAssertEqual(rows.first?.eligibility, ReadyWindowController.accessibilityShort)
+    }
+
     func testEnglishAndJapaneseReadAsBefore() {
         for language in [Language.english, .japanese] {
             Copy.language = language

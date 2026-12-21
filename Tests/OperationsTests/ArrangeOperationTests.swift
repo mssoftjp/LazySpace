@@ -17,6 +17,41 @@ final class ArrangeOperationTests: XCTestCase {
         ArrangeOperation(system: system, control: control, knowledge: knowledge, limits: limits, sleep: { _ in })
     }
 
+    func testReadAccessLossStopsBeforeWritingOrLearning() {
+        for read in [1, 2] {
+            let s = FakeSystem(windows: [window(1)])
+            s.deniedRead = read
+            let result = makeOp(s, limits: OperationLimits(settleDelay: 0.01)).run()
+            XCTAssertEqual(result.stopReason, .permissionLost)
+            XCTAssertEqual(s.writes.count, read - 1)
+            XCTAssertTrue(knowledge.snapshot.isEmpty)
+        }
+    }
+
+    func testMixedAccessAllowsObservedWindowsWithoutCommittingAnIncompleteLayout() {
+        let s = FakeSystem(windows: [window(1)])
+        s.snap.unobservedApps = ["com.example.unavailable"]
+        s.snap.accessUnavailableApps = s.snap.unobservedApps
+        let op = makeOp(s)
+        let result = op.run()
+        XCTAssertEqual(result.outcome, .partial)
+        XCTAssertEqual(result.stopReason, .permissionLost)
+        XCTAssertEqual(s.writes.map { $0.0 }, [WindowID(1)])
+        XCTAssertNil(op.resultingLayout)
+    }
+
+    func testDisabledAXStopsTheArrangementWithoutRetryingOrLearning() {
+        let s = FakeSystem(windows: [window(1), window(2, x: 700)])
+        s.frameAccessDenied = true
+        let result = makeOp(s).run()
+        XCTAssertEqual(result.outcome, .interrupted)
+        XCTAssertEqual(result.stopReason, .permissionLost)
+        XCTAssertEqual(s.suppliedFrames.count, 1)
+        XCTAssertTrue(s.writes.isEmpty)
+        s.frameAccessDenied = false
+        XCTAssertEqual(makeOp(s).run().outcome, .complete)
+    }
+
     func testAStopBetweenSettersSurvivesTheNextCheck() {
         let s = FakeSystem(windows: [window(1), window(2, x: 700)])
         let op = makeOp(s)
@@ -869,6 +904,34 @@ final class ArrangeOperationTests: XCTestCase {
 
     /// When an app that owns a layout window does not answer: waiting writes nothing, arranging around writes the windows that answered without committing,
     /// and reclaiming writes them and commits the layout without the app's window.
+    func testUnrelatedAccessFailureDoesNotBlockAnObservedAutomaticLayout() {
+        let s = FakeSystem(windows: [window(1)])
+        s.snap.unobservedApps = ["com.example.unavailable"]
+        s.snap.accessUnavailableApps = s.snap.unobservedApps
+        s.snap.accessUnavailableWindowIDs = [99]
+        let op = ArrangeOperation(system: s, control: control, knowledge: knowledge,
+                                  priorLayout: Coordinator_priorFor(s), allowedWindows: [WindowID(1)],
+                                  kind: "auto-refit", unanswered: .wait, sleep: { _ in })
+        XCTAssertEqual(op.run().outcome, .complete)
+        XCTAssertEqual(op.resultingLayout?.windowIDs, [WindowID(1)])
+    }
+
+    func testUnavailableAccessNeverReclaimsMissingWindows() {
+        let s = FakeSystem(windows: [window(1), window(2, x: 900)])
+        let prior = Coordinator_priorFor(s)
+        s.snap.windows.removeLast()
+        s.snap.unobservedApps = ["com.example.unavailable"]
+        s.snap.accessUnavailableApps = s.snap.unobservedApps
+        s.snap.accessUnavailableWindowIDs = [2]
+        for policy in [ArrangeOperation.UnansweredPolicy.wait, .arrangeAround, .reclaim] {
+            let op = ArrangeOperation(system: s, control: control, knowledge: knowledge,
+                                      priorLayout: prior, unanswered: policy, sleep: { _ in })
+            XCTAssertEqual(op.run().stopReason, .permissionLost)
+            XCTAssertNil(op.resultingLayout)
+            XCTAssertTrue(s.writes.isEmpty)
+        }
+    }
+
     func testUnansweredAppPolicies() {
         for policy in [ArrangeOperation.UnansweredPolicy.wait, .arrangeAround, .reclaim] {
             let s = FakeSystem(windows: [window(1), window(2, x: 900)])

@@ -36,7 +36,7 @@ public final class CloseOperation {
                            finishedAt: Date(), wallMs: Date().timeIntervalSince(startedAt) * 1000)
         }
         guard snapshot.trusted else {
-            return finish(.notPossible, .permissionLost, L(.closeOperationTheWindowWasNotClosed(AccessPane.name())))
+            return finish(.notPossible, .permissionLost, AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.closeOperationTheWindowWasNotClosed(AccessPane.name())))
         }
         guard !inspection.targets.isEmpty else {
             return finish(.notPossible, .targetsChanged, L(.closeOperationTheWindowWasNotClosedBecause))
@@ -76,6 +76,10 @@ public final class CloseOperation {
             builder.verified = true
             outcome = .nothingToDo
             message = L(.closeOperationWindowIsAlreadyClosed(String(describing: target)))
+        case .permissionLost:
+            reason = .permissionLost
+            report.status = .unapplied
+            message = AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.closeOperationTheWindowWasNotClosed(AccessPane.name()))
         case .rejected(let why):
             report.status = .mismatch
             message = L(.closeOperationCouldntCloseWindow(String(describing: target), why))

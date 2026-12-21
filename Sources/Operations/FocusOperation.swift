@@ -93,6 +93,7 @@ public final class FocusOperation {
             report.status = moved ? .verified : .mismatch
             if !moved { report.note = Self.focusNotReceivedNote }
         case .gone: report.status = .gone; report.note = L(.focusOperationTheWindowWasClosed)
+        case .permissionLost: report.status = .unapplied; report.note = Self.noAccessMessage
         case .rejected(let why): report.status = .mismatch; report.note = L(.focusOperationMacOSRejectedTheRequest(why))
         case .timedOut: report.status = .mismatch; report.note = L(.arrangeOperationTheAppDidntRespondIn)
         }
@@ -102,7 +103,7 @@ public final class FocusOperation {
         let failure = result == .issued
             ? Self.focusNotReceivedNote
             : L(.focusOperationCouldntMoveFocusBecause(report.note ?? ""))
-        return builder.finish(outcome: ok ? .complete : .partial, stopReason: ok ? nil : (result == .timedOut ? .appUnresponsive : nil),
+        return builder.finish(outcome: ok ? .complete : .partial, stopReason: ok ? nil : (result == .permissionLost ? .permissionLost : (result == .timedOut ? .appUnresponsive : nil)),
                               message: ok ? L(.focusOperationFocused(window.app)) : failure,
                               finishedAt: now(), wallMs: elapsedMs())
     }
@@ -132,7 +133,7 @@ public final class FocusOperation {
         builder.issued = result == .issued ? 1 : 0
         builder.timing.writeMs = now().timeIntervalSince(writeStart) * 1000
         guard result == .issued else {
-            return builder.finish(outcome: .partial, stopReason: result == .timedOut ? .appUnresponsive : nil,
+            return builder.finish(outcome: .partial, stopReason: result == .permissionLost ? .permissionLost : (result == .timedOut ? .appUnresponsive : nil),
                                   message: L(.focusOperationCouldntMoveFocus), finishedAt: now(), wallMs: elapsedMs())
         }
         // App switching is asynchronous, so an accepted request alone is not completion.
@@ -153,7 +154,7 @@ public final class FocusOperation {
     }
 
     private static var noAccessMessage: String {
-        L(.focusOperationNoAccessMessage(AccessPane.name()))
+        AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.focusOperationNoAccessMessage(AccessPane.name()))
     }
     private static var changedAfterRequestMessage: String {
         L(.focusOperationChangedAfterRequestMessage)

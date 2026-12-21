@@ -255,7 +255,7 @@ public final class ArrangeOperation {
     }
 
     /// Result of placing dialogs.
-    private enum PlacementRun { case done, stopped, aborted }
+    private enum PlacementRun { case done, stopped, aborted, permissionLost }
 
     /// Dialogs to place before writing tiles (written in the same operation under the same authorization).
     public var dialogPlacements: [DialogPlacement] = []
@@ -314,13 +314,16 @@ public final class ArrangeOperation {
                 var previous: CGRect?
                 for attempt in 0..<6 {
                     if attempt > 0 { sleep(0.05) }
-                    guard case .frame(let actual) = system.readFrame(placement.id) else { previous = nil; outcome = .unreadable; continue }
+                    let read = system.readFrame(placement.id)
+                    if read == .permissionLost { return .permissionLost }
+                    guard case .frame(let actual) = read else { previous = nil; outcome = .unreadable; continue }
                     if actual.matches(target, tolerance: limits.tolerance) { outcome = .verified; break }
                     outcome = previous.map { $0.matches(actual, tolerance: limits.tolerance) } == true ? .mismatch : .unreadable
                     previous = actual
                 }
                 placementOutcomes[placement.id] = outcome
                 if outcome != .verified { return .aborted }
+            case .permissionLost: return .permissionLost
             case .interrupted:
                 return .stopped
             default:
@@ -409,7 +412,22 @@ public final class ArrangeOperation {
 
         progress?(L(.arrangeOperationCheckingWindows))
         let observeStart = clock.now
-        let snapshot = system.snapshot(limitingTo: observedWindows)
+        var snapshot = system.snapshot(limitingTo: observedWindows)
+        // A separate process on the desktop must not block a known set of authorized windows.
+        if snapshot.windowListAvailable, let inaccessible = snapshot.accessUnavailableWindowIDs, !inaccessible.isEmpty,
+           let apps = snapshot.accessUnavailableApps, !apps.isEmpty {
+            var requested = Set(priorLayout?.windowIDs ?? []).union(adding)
+            requested.formUnion(observedWindows ?? [])
+            requested.formUnion(allowedWindows ?? [])
+            requested.formUnion(dialogPlacements.map(\.id))
+            if !requested.isEmpty, requested.isDisjoint(with: inaccessible.map { WindowID($0) }) {
+                for app in apps {
+                    if let i = snapshot.unobservedApps.firstIndex(of: app) { snapshot.unobservedApps.remove(at: i) }
+                }
+                snapshot.accessUnavailableApps = nil
+                snapshot.accessUnavailableWindowIDs = nil
+            }
+        }
         var inspection = TargetSelection.inspect(snapshot, now: startedAt, appRule: appRule, heldOut: heldOut.merging(heldOutAtExecution) { first, _ in first })
         if let allowedWindows {
             let deferred = inspection.targets.filter { !allowedWindows.contains($0.id) }
@@ -421,7 +439,7 @@ public final class ArrangeOperation {
         builder.timing.observeMs = (clock.now - observeStart).milliseconds
         let planStart = clock.now
 
-        guard snapshot.trusted else {
+        guard snapshot.trusted, snapshot.spaceObservationAvailable || snapshot.accessUnavailableApps?.isEmpty != false else {
             return builder.finish(
                 outcome: .notPossible, stopReason: .permissionLost,
                 message: AccessPane.supportsAppSelection ? AccessPane.appAccessHelp
@@ -439,6 +457,15 @@ public final class ArrangeOperation {
                 outcome: .notPossible, stopReason: reason,
                 message: Self.changedAfterRequestMessage,
                 finishedAt: now(), wallMs: elapsedMs())
+        }
+        let missingAccess = snapshot.accessUnavailableApps?.isEmpty == false
+        let visibleIDs = Set(snapshot.windows.map(\.id))
+        if missingAccess, inspection.targets.isEmpty || unanswered == .wait ||
+            !adding.isSubset(of: visibleIDs) ||
+            priorLayout?.windowIDs.contains(where: { !visibleIDs.contains($0) }) == true {
+            return builder.finish(outcome: .notPossible, stopReason: .permissionLost,
+                                  message: AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : Self.interruptMessage(.permissionLost, builder: builder),
+                                  finishedAt: now(), wallMs: elapsedMs())
         }
         // A fit waiting for an app that did not answer writes nothing instead of placing the other windows over that app's windows.
         if unanswered == .wait, !snapshot.unobservedApps.isEmpty {
@@ -460,6 +487,8 @@ public final class ArrangeOperation {
             if appliesRegion || !gone.isEmpty, snapshot.unobservedApps.isEmpty || reclaiming, snapshot.windowListAvailable {
                 if appliesRegion {
                     switch placeDialogs(snapshot: snapshot) {
+                    case .permissionLost:
+                        return builder.finish(outcome: .interrupted, stopReason: .permissionLost, message: Self.interruptMessage(.permissionLost, builder: builder), finishedAt: now(), wallMs: elapsedMs())
                     case .stopped:
                         return builder.finish(outcome: .interrupted, stopReason: gate(snapshot: snapshot) ?? .userInput,
                                               message: Self.changedAfterRequestMessage, finishedAt: now(), wallMs: elapsedMs())
@@ -724,6 +753,10 @@ public final class ArrangeOperation {
                 baseLayout = reliefLayout
                 planOutcome = nextOutcome
                 if ids.isEmpty {
+                    if missingAccess {
+                        return builder.finish(outcome: .notPossible, stopReason: .permissionLost,
+                                              message: Self.interruptMessage(.permissionLost, builder: builder), finishedAt: now(), wallMs: elapsedMs())
+                    }
                     resultingLayout = baseLayout.normalized()
                     let names = moving.map { displayName($0.app) }.joined(separator: Copy.listSeparator)
                     return builder.finish(
@@ -760,13 +793,22 @@ public final class ArrangeOperation {
         }
         let finalLayout = baseLayout
         // Recalculations apply the same test: plans that would move current frames are never issued.
+        var protectedAccessLost = false
         func protectedConflict(_ rects: [WindowID: CGRect]) -> ObservedWindow? {
             inspection.targets.first { target in
                 guard protected.contains(target.id), let planned = rects[target.id] else { return false }
-                return !planned.matches(systemFrame(target.id, fallback: target.frame), tolerance: limits.tolerance)
+                switch system.readFrame(target.id) {
+                case .permissionLost: protectedAccessLost = true; return true
+                case .frame(let actual): return !planned.matches(actual, tolerance: limits.tolerance)
+                case .gone, .failed: return !planned.matches(target.frame, tolerance: limits.tolerance)
+                }
             }
         }
         func protectionResult(_ target: ObservedWindow) -> OperationResult {
+            if protectedAccessLost {
+                builder.markPendingUnapplied()
+                return builder.finish(outcome: .interrupted, stopReason: .permissionLost, message: Self.interruptMessage(.permissionLost, builder: builder), finishedAt: now(), wallMs: elapsedMs())
+            }
             if builder.issued == 0 {
                 builder.markAllUnapplied(note: L(.arrangeOperationStoppedBecauseThePlanWould))
             } else if let reason = restoreOriginalFrames(&builder) {
@@ -786,6 +828,8 @@ public final class ArrangeOperation {
         // and nothing is committed (avoiding the back-and-forth of shrinking tiles for an unplaceable strip and drift correction undoing it).
         if appliesRegion {
             switch placeDialogs(snapshot: snapshot) {
+            case .permissionLost:
+                return builder.finish(outcome: .interrupted, stopReason: .permissionLost, message: Self.interruptMessage(.permissionLost, builder: builder), finishedAt: now(), wallMs: elapsedMs())
             case .stopped:
                 let reason = gate(snapshot: snapshot) ?? .userInput
                 builder.markAllUnapplied(note: Self.changedAfterRequestMessage)
@@ -853,6 +897,7 @@ public final class ArrangeOperation {
                     builder.set(report)
                     knowledge.forget(target.id)
                     continue
+                case .permissionLost: stop = .permissionLost; break applyLoop
                 case .failed(let why):
                     report.status = .unapplied
                     report.setNote(L(.arrangeOperationCouldntReadTheWindowsFrame(why)))
@@ -904,6 +949,9 @@ public final class ArrangeOperation {
                     report.status = .gone
                     report.setNote(Self.closedDuringOperationNote)
                     knowledge.forget(target.id)
+                case .permissionLost:
+                    stop = .permissionLost
+                    report.status = .unapplied
                 case .rejected(let why):
                     attemptedThisRound.insert(target.id)
                     report.status = .mismatch
@@ -931,14 +979,19 @@ public final class ArrangeOperation {
                     break applyLoop
                 } else if let focused, plan.shape.containsAccordion(around: focused),
                    inspection.targets.contains(where: { $0.id == focused }) {
-                    _ = system.raise(focused, timeout: limits.perAppTimeout, activateIf: { [self] in
+                    let raised = system.raise(focused, timeout: limits.perAppTimeout, activateIf: { [self] in
                         lifetime.isActive && gate(snapshot: snapshot) == nil
                     })
+                    if raised == .permissionLost { stop = .permissionLost; break applyLoop }
                 }
                 let settleStart = clock.now
                 // Apps sometimes move their other windows along, so keep those windows in the settle check too.
                 let changedApps = Set(inspection.targets.filter { attemptedThisRound.contains($0.id) }.map(\.app))
-                settledFrames = waitUntilReadbackSettles(inspection.targets.filter { changedApps.contains($0.app) }, requests: requests)
+                guard let frames = waitUntilReadbackSettles(inspection.targets.filter { changedApps.contains($0.app) }, requests: requests) else {
+                    stop = .permissionLost
+                    break applyLoop
+                }
+                settledFrames = frames
                 builder.timing.settleMs += (clock.now - settleStart).milliseconds
             }
 
@@ -968,6 +1021,7 @@ public final class ArrangeOperation {
                     report.status = .gone
                     report.setNote(Self.closedBeforeCheckNote)
                     knowledge.forget(target.id)
+                case .permissionLost: stop = .permissionLost; break applyLoop
                 case .failed(let why):
                     report.status = .mismatch
                     report.setNote(Self.unreadableSizeNote(why))
@@ -1166,6 +1220,7 @@ public final class ArrangeOperation {
                 guard report.issued > 0, report.status != .gone, let request = report.planned else { continue }
                 switch system.readFrame(target.id) {
                 case .gone: report.status = .gone; report.setNote(Self.closedBeforeCheckNote)
+                case .permissionLost: report.status = .unapplied
                 case .failed(let why): report.status = .mismatch; report.note = report.note ?? Self.unreadableSizeNote(why)
                 case .frame(let actual):
                     report.after = actual
@@ -1182,6 +1237,10 @@ public final class ArrangeOperation {
         }
         let statuses = builder.reports.values.map(\.status)
         let allGood = statuses.allSatisfy { $0 == .verified || $0 == .unchanged }
+        if allGood, missingAccess {
+            return builder.finish(outcome: .partial, stopReason: .permissionLost,
+                                  message: Self.interruptMessage(.permissionLost, builder: builder), finishedAt: finishedAt, wallMs: elapsedMs())
+        }
         if allGood, !snapshot.unobservedApps.isEmpty {
             // Some apps could not be observed. What moved is correct, but this is not overall success.
             let apps = snapshot.unobservedApps.map(displayName).joined(separator: Copy.listSeparator)
@@ -1305,6 +1364,7 @@ public final class ArrangeOperation {
                     report.status = .gone
                     report.setNote(Self.closedWhileRestoringNote)
                     failed += 1
+                case .permissionLost: stopped = .permissionLost; report.status = .unapplied
                 case .failed(let why):
                     report.status = .mismatch
                     report.setNote(L(.arrangeOperationCouldntReadTheActualSize(why)))
@@ -1314,6 +1374,10 @@ public final class ArrangeOperation {
                 report.status = .gone
                 report.setNote(Self.closedWhileRestoringNote)
                 failed += 1
+            case .permissionLost:
+                stopped = .permissionLost
+                report.status = .unapplied
+                report.setNote(Self.notRestoredAfterStopNote, .notRestoredAfterStop)
             case .rejected(let why):
                 report.status = .mismatch
                 report.setNote(L(.arrangeOperationMovingItBackToIts(why)), .restoreFailed)
@@ -1383,11 +1447,6 @@ public final class ArrangeOperation {
 
     // MARK: - Gate
 
-    private func systemFrame(_ id: WindowID, fallback: CGRect) -> CGRect {
-        if case .frame(let frame) = system.readFrame(id) { return frame }
-        return fallback
-    }
-
     private func gate(snapshot: Snapshot) -> StopReason? {
         guard system.axTrusted else { return .permissionLost }
         if let extraGate, !extraGate() { return .cancelled }
@@ -1403,7 +1462,7 @@ public final class ArrangeOperation {
 
     /// Reads for up to 400 ms until one reading matches every request, or two readings in a row agree.
     /// Tests with a zero wait return at once.
-    private func waitUntilReadbackSettles(_ targets: [ObservedWindow], requests: [WindowID: CGRect]) -> [WindowID: SettledFrame] {
+    private func waitUntilReadbackSettles(_ targets: [ObservedWindow], requests: [WindowID: CGRect]) -> [WindowID: SettledFrame]? {
         guard !targets.isEmpty, limits.settleDelay > 0, !control.hurrySettle else { return [:] }
         let deadline = Date().addingTimeInterval(0.4)
         var previous: [WindowID: CGRect] = [:]
@@ -1415,7 +1474,9 @@ public final class ArrangeOperation {
             var stable = !previous.isEmpty
             var matched = true
             for target in targets {
-                guard case .frame(let frame) = system.readFrame(target.id) else { stable = false; matched = false; continue }
+                let read = system.readFrame(target.id)
+                if read == .permissionLost { return nil }
+                guard case .frame(let frame) = read else { stable = false; matched = false; continue }
                 current[target.id] = frame
                 observed[target.id] = SettledFrame(frame: frame, at: ContinuousClock().now)
                 if previous[target.id] != frame { stable = false }
@@ -1510,6 +1571,7 @@ public final class ArrangeOperation {
         case .spaceChanged:
             return L(.arrangeOperationInterruptedBecauseTheSpaceChanged(tail))
         case .permissionLost:
+            if AccessPane.supportsAppSelection { return AccessPane.appAccessHelp + Copy.sentenceSeparator + tail }
             return L(.arrangeOperationInterruptedBecauseThePermissionWas(AccessPane.name(), tail))
         case .cancelled:
             return L(.arrangeOperationOperationCanceled(tail))
