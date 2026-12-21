@@ -6,6 +6,8 @@ LazySpaceを起動したら、あとは普段どおりに作業するだけで�
 
 [English](README.md) · [使い方](docs/guide.ja.md) · [Releases](https://github.com/mssoftjp/LazySpace/releases)
 
+![LazySpaceがターミナルのウインドウを4つ自動で並べ、そのうち1つを別の操作スペースへ移す様子](docs/demo.gif)
+
 ## LazySpaceを作った背景
 
 きっかけはAeroSpaceでした。ウインドウが自動で並ぶ快適さは一度味わうと手放せなくなるもので、AeroSpaceはそれをとてもうまく実現しています。ただ、そのぶん求められるものもあります。独自のワークスペースを理解し、ショートカットを覚え、その流儀に慣れるまでには少し時間がかかるかもしれません。

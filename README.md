@@ -6,6 +6,8 @@ Open LazySpace and keep working. The windows in each Space line up on their own,
 
 [日本語](README.ja.md) · [Guide](docs/guide.md) · [Releases](https://github.com/mssoftjp/LazySpace/releases)
 
+![LazySpace automatically tiles four Terminal windows and moves one to another Space](docs/demo.gif)
+
 ## Why LazySpace
 
 LazySpace was inspired by AeroSpace. Once your windows are tiled, there is no going back to dragging and resizing them by hand, and AeroSpace does tiling very well. It also asks a fair amount in return: its own workspaces, a set of shortcuts to learn, and a way of working that can take some getting used to.
