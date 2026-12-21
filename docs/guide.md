@@ -85,7 +85,7 @@ The number next to the icon is the desktop you are on. With more than one displa
 
 While LazySpace is paused, the icon and the number are dimmed. While LazySpace needs your attention (access turned off, a change to the configuration file that can't be applied, automatic arrangement stopped), a dot appears at the icon's top right, whether notifications are on or off, and goes away once that is fixed. Turning off automatic arrangement for this Space does not change the icon.
 
-The list at the top of the menu shows your Spaces and the apps in each. With more than one display, both lists are grouped under each display's name as macOS shows it (in System Settings › Displays), and the check mark is on the Space each display is showing. When two displays have the same name, a number in display order is added, such as "LG HDR 4K (1)". Choosing a Space of another display in the top list switches to it. Right-clicking a Space in the top list moves the focused window there and switches to that Space, the same as choosing it in **Move Window to Space**.
+The list at the top of the menu shows your Spaces and the apps in each. With more than one display, both lists are grouped under each display's name as macOS shows it (in System Settings › Displays), and the check mark is on the Space each display is showing. When two displays have the same name, a number in display order is added, such as "LG HDR 4K (1)". Choosing a Space of another display in the top list switches to it. Right-clicking a Space in the top list moves the focused window there and switches to that Space, the same as choosing it in **Move Window to Space**. On macOS 27.3, the destination for a window move must be on the same display.
 
 ### Keyboard shortcuts
 

@@ -44,7 +44,7 @@ LazySpace needs macOS 27 or later and Apple Silicon. To build it yourself, see [
 
 **Each Space has its own layout.** To leave a Space alone, uncheck **Automatically Arrange This Space** in the menu. To leave an app alone, add it in Settings › Apps.
 
-**Several displays work the way you expect.** The menu lists the Spaces of each display under the display's name, and you can send a window to a desktop on another display from the menu.
+**Find Spaces by display.** The menu groups Spaces by display name. On macOS 27.3, you can switch to a Space on another display, but you can move windows only between Spaces on the same display.
 
 ## What it never does
 
