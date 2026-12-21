@@ -373,10 +373,11 @@ final class Coordinator {
         init(_ both: @escaping () -> Bool) { beforeIssue = both; afterIssue = both }
     }
     typealias SpaceSender = (CGWindowID, UInt64, SendGates) -> SpaceControl.SendOutcome
-    /// Tests substitute the default `move-to-space` send (window, destination, should continue). Setting it also means the direct move exists.
+    /// Tests substitute the internal send (window, destination, should continue). Setting it also means the direct move exists.
     var spaceSenderOverride: SpaceSender?
     /// For tests: whether the direct move (bridged move) is available (the product uses SpaceControl's direct path).
     var sendAvailableOverride: Bool?
+    var directMoveAvailable: Bool { sendAvailableOverride ?? spaceControl?.canSendWithoutFollowing ?? true }
     typealias SpaceSwitcher = (UInt64, SpaceControl.SwitchPlan, @escaping () -> Bool) -> Swift.Result<SpaceControl.Result, SpaceControl.Failure>
     /// Tests substitute the Space switch of `space N` (target, plan, should continue).
     var spaceSwitcherOverride: SpaceSwitcher?
@@ -2236,7 +2237,7 @@ final class Coordinator {
         // Edits that need no focused window, or no started Space.
         switch command {
         case .moveToSpace(let destination):
-            // From the menu (with `follow-moved-window`), the window pinned when the menu opened, as for a send.
+            // From the menu, the window pinned when the menu opened, as for a send.
             guard let focused = menuTarget?.window ?? target ?? frontWindowForEdit() else { return .refused(L(.coordinatorCouldNotFindTheFocused), code: .noFocusedWindow) }
             return runMoveToSpace(focused, target: destination, source: source, authorization: authorization, timeline: timeline, resolved: resolved, menuTarget: menuTarget)
         case .sendToSpace(let destination):
@@ -2522,22 +2523,6 @@ final class Coordinator {
 
     private static var destinationChanged: String {
         L(.coordinatorDestinationChanged)
-    }
-
-    /// Without the direct move a send is refused. A shortcut or the menu names the setting that makes them follow; the command line names `--follow`.
-    /// With the setting already on, only a send accepted before it was turned on gets here, and trying again follows.
-    static func sendUnavailable(fromShortcutOrMenu: Bool, followSetting: Bool) -> String {
-        let reason = L(.coordinatorSendingAWindowWithoutSwitching)
-        let remedy: String
-        if !fromShortcutOrMenu {
-            remedy = L(.coordinatorToMoveAndFollowThe)
-        } else if followSetting {
-            remedy = L(.coordinatorTryAgainToMoveThe)
-        } else {
-            let title = SettingsCopy.followMovedWindowTitle
-            remedy = L(.coordinatorToMoveTheWindowAnd(title))
-        }
-        return reason + Copy.sentenceSeparator + remedy
     }
 
     /// For the menu and results: the current display's Spaces, or every display's when there are groups, in display order.
@@ -2861,6 +2846,9 @@ final class Coordinator {
         if current == dest { return .refused(L(.coordinatorTheWindowIsAlreadyOn), code: .sameSpace) }
         let census = takeCensus(current)
         guard let targetPID = census.windows[target] else { return .refused(L(.coordinatorTheFocusedWindowIsNotOn), code: .targetNotFound) }
+        if resolved.otherDisplay && !directMoveAvailable {
+            return .refused(L(.coordinatorMovingAWindowToA), code: .spaceUnavailable)
+        }
         let mover: SpaceMover
         if let override = spaceMoverOverride { mover = override }
         else if let sc = spaceControl {
@@ -2959,7 +2947,7 @@ final class Coordinator {
         }
     }
 
-    /// Default `move-to-space`: changes only the window's membership without switching. Refused without the bridged move (dragging switches Spaces).
+    /// Internal send-only path. User commands always use runMoveToSpace.
     /// The destination is resolved once at acceptance and rechecked right before issuing for uuid, same display, and differing from the current Space.
     /// After sending, the newest other window taken from the front history at acceptance is brought forward only when the contract is confirmed (`restoreFront`).
     /// If macOS changes the Space, the observed Space is noted and not reverted. No Space-change hook or `space back` target is created,
@@ -2976,16 +2964,16 @@ final class Coordinator {
         let dest = resolved.id
         let current = system.currentSpaceID()
         if current == dest { return .refused(L(.coordinatorTheWindowIsAlreadyOn), code: .sameSpace) }
-        let sender: SpaceSender
-        if let override = spaceSenderOverride { sender = override }
-        else if let sc = spaceControl { sender = { sc.sendWindow($0, toSpace: $1, timeline: timeline, beforeIssue: $2.beforeIssue, afterIssue: $2.afterIssue) } }
-        else { return .refused(L(.coordinatorSpaceDetectionIsUnavailable), code: .spaceUnavailable) }
-        // Dragging instead would switch Spaces, so without the direct move it is refused.
-        guard sendAvailableOverride ?? spaceControl?.canSendWithoutFollowing ?? true else {
-            return .refused(Self.sendUnavailable(fromShortcutOrMenu: UserWorkQueue.queuesWhileBusy(source), followSetting: config.followMovedWindow), code: .sendUnavailable)
-        }
         let census = takeCensus(current)
         guard let targetPID = census.windows[target] else { return .refused(L(.coordinatorTheFocusedWindowIsNotOn), code: .targetNotFound) }
+        let sender: SpaceSender
+        if let override = spaceSenderOverride { sender = override }
+        else if let sc = spaceControl { sender = { sc.sendWindow($0, toSpace: $1, manualOwner: targetPID, timeline: timeline, beforeIssue: $2.beforeIssue, afterIssue: $2.afterIssue) } }
+        else { return .refused(L(.coordinatorSpaceDetectionIsUnavailable), code: .spaceUnavailable) }
+        // The thumbnail drag is restricted to one display. Never silently switch to follow.
+        guard sendAvailableOverride ?? spaceControl.map({ $0.canSendWithoutFollowing || (!resolved.otherDisplay && $0.canSendManually) }) ?? true else {
+            return .refused(L(.coordinatorSendingAWindowWithoutSwitching), code: .sendUnavailable)
+        }
         // The restore candidate comes from the front history before sending (unaffected by history updates after). The front app at acceptance is noted too
         // (if another app comes forward later without input, no restoration).
         let restore = current.flatMap { restoreCandidate(excluding: target, space: $0, census: census) }
@@ -5177,7 +5165,7 @@ final class Coordinator {
         else if let sc = spaceControl { sender = { sc.sendWindow($0, toSpace: $1, beforeIssue: $2.beforeIssue, afterIssue: $2.afterIssue) } }
         else { router.consume(id); updateRoutingExcluded(); return }
         // Without the direct move, nothing is sent (dragging switches Spaces); the window is arranged as usual.
-        guard sendAvailableOverride ?? spaceControl?.canSendWithoutFollowing ?? true else { router.consume(id); updateRoutingExcluded(); return }
+        guard directMoveAvailable else { router.consume(id); updateRoutingExcluded(); return }
         // Front restoration (the same contract as B) only when the sent window was in front; note the front at acceptance and the activation count.
         let restore = census.frontWindow == id
             ? restoreCandidate(excluding: id, space: source, census: census).map {

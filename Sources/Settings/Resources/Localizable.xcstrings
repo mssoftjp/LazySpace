@@ -4346,65 +4346,6 @@
         }
       }
     },
-    "keyLayout.sendsTheWindowAndStays" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sendet das Fenster und bleibt im aktuellen Space."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sends the window and stays on the current Space."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envía la ventana y se queda en el Space actual."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoie la fenêtre et reste sur le Space actuel."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ウインドウだけを送り、今の操作スペースに留まります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "윈도우를 보내고 현재 Space에 머무릅니다."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envia a janela e permanece no Space atual."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移动窗口并停留在当前空间。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "傳送視窗並停留在目前的空間。"
-          }
-        }
-      }
-    },
     "keyLayout.spaces" : {
       "extractionState" : "manual",
       "localizations" : {

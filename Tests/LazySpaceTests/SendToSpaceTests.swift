@@ -113,7 +113,7 @@ final class SendToSpaceTests: XCTestCase {
         coordinator.sendAvailableOverride = false
         guard case .refused(let message, let code) = coordinator.edit(.sendToSpace(.index(3)), source: "test") else { return XCTFail("accepted without the direct move") }
         XCTAssertEqual(code, .sendUnavailable, "never falls back to a drag, which would switch Spaces")
-        XCTAssertTrue(message.contains("--follow"), "the recovery guidance must name the explicit following mode")
+        XCTAssertFalse(message.contains("--follow"))
         XCTAssertTrue(sends.isEmpty)
     }
 
@@ -243,7 +243,17 @@ final class SendToSpaceTests: XCTestCase {
     }
 
     /// Receipt identity: resending with the same receipt ID but different follow causes no other change (request-conflict).
-    func testDefaultSendAndExplicitFollowHaveDifferentReceiptIdentities() throws {
+    private func recordMenuMoves() {
+        coordinator.spaceMoverOverride = { [unowned self] wid, _, dest, gates in
+            guard gates.hooks.beforeIssue() else { return .failure(.interrupted) }
+            sends.append((wid, dest))
+            system.spaceOf[WindowID(wid)] = dest
+            system.space = dest
+            return .success(.init(fromSpace: 7, toSpace: dest, steps: 0, wallMs: 1))
+        }
+    }
+
+    func testMoveReceiptDoesNotRepeatAcrossDifferentArguments() throws {
         make()
         sender()
         var moves = 0
@@ -254,27 +264,25 @@ final class SendToSpaceTests: XCTestCase {
         let first = delegate.handle(.init(cmd: "edit.v3", arg: "move-to-space-3", requestID: token))
         XCTAssertEqual(first.code, "pending", first.message)
         drain()
-        let retry = delegate.handle(.init(cmd: "edit.v3", arg: "move-to-space-follow-3", requestID: token))
+        let retry = delegate.handle(.init(cmd: "edit.v3", arg: "move-to-space-follow-2", requestID: token))
         XCTAssertEqual(retry.code, "request-conflict")
         drain()
-        XCTAssertEqual(sends.count, 1)
-        XCTAssertEqual(moves, 0, "the follow mode did not run under the same receipt")
+        XCTAssertTrue(sends.isEmpty)
+        XCTAssertEqual(moves, 1)
         let same = delegate.handle(.init(cmd: "edit.v3", arg: "move-to-space-3", requestID: token))
         XCTAssertEqual(same.code, "finished")
-        XCTAssertEqual(sends.count, 1, "the same receipt does not send again")
+        XCTAssertEqual(moves, 1, "the same receipt does not move again")
     }
 
-    func testSpaceMenuSendsWithoutFollowingAndKeepsTheObservedDestination() throws {
+    func testSpaceMenuFollowsAndKeepsTheObservedDestination() throws {
         make()
-        sender()
-        var followed = false
-        coordinator.spaceMoverOverride = { _, _, _, _ in followed = true; return .failure(.interrupted) }
+        recordMenuMoves()
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
         let menu = NSMenu()
         delegate.menuNeedsUpdate(menu)
         let destinations = try XCTUnwrap(menu.items.first { $0.title == "Move Window to Space" }?.submenu)
         let item = try XCTUnwrap(destinations.items.last)
-        XCTAssertEqual((item.representedObject as? EditCommandBox)?.command, .sendToSpace(.id(9)))
+        XCTAssertEqual((item.representedObject as? EditCommandBox)?.command, .moveToSpace(.id(9)))
         let overview = try XCTUnwrap(menu.items.first {
             ($0.representedObject as? EditCommandBox)?.command == .space(.id(9))
         })
@@ -288,15 +296,13 @@ final class SendToSpaceTests: XCTestCase {
         XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         drain()
         XCTAssertEqual(sends.map(\.1), [9])
-        XCTAssertEqual(system.space, 7)
-        XCTAssertEqual(system.focused, WindowID(1))
-        XCTAssertFalse(followed)
-        XCTAssertTrue(hookCalls.isEmpty)
+        XCTAssertEqual(system.space, 9)
+        XCTAssertEqual(hookCalls, ["7→9"])
     }
 
-    func testSpaceOverviewMouseButtonChoosesSendOrSwitch() throws {
+    func testSpaceOverviewMouseButtonChoosesMoveOrSwitch() throws {
         make()
-        sender()
+        recordMenuMoves()
         var switches = 0
         coordinator.spaceSwitcherOverride = { _, _, _ in switches += 1; return .failure(.interrupted) }
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
@@ -312,6 +318,7 @@ final class SendToSpaceTests: XCTestCase {
         listing.order = [7, 9, 8]
         coordinator.spaceListingOverride = listing
         try click(item, type: .rightMouseDown)
+        system.space = 7
         XCTAssertEqual(sends.map(\.1), [9])
         XCTAssertEqual(sends.map(\.0), [2])
         XCTAssertEqual(switches, 0)
@@ -330,7 +337,7 @@ final class SendToSpaceTests: XCTestCase {
 
     func testSpaceOverviewWithoutAPinnedTargetRefusesRatherThanRetargeting() throws {
         make()
-        sender()
+        recordMenuMoves()
         system.focused = nil; system.frontPID = nil
         var switches = 0
         coordinator.spaceSwitcherOverride = { _, _, _ in switches += 1; return .failure(.interrupted) }
@@ -346,7 +353,7 @@ final class SendToSpaceTests: XCTestCase {
         XCTAssertTrue(sends.isEmpty)
         XCTAssertEqual(switches, 0)
         XCTAssertEqual(coordinator.lastRefusal,
-                       "“\(EditCommand.sendToSpace(.id(9)).label)”: Could not find the focused window. Select the window to send, then try again.")
+                       "“\(EditCommand.moveToSpace(.id(9)).label)”: Could not find the focused window. Select the window to send, then try again.")
         try click(item, type: .leftMouseDown)
         XCTAssertTrue(sends.isEmpty)
         XCTAssertEqual(switches, 1)
@@ -354,7 +361,7 @@ final class SendToSpaceTests: XCTestCase {
 
     func testSpaceOverviewPinsOnlyTheFirstObservedWindow() throws {
         make()
-        sender()
+        recordMenuMoves()
         var switches = 0
         coordinator.spaceSwitcherOverride = { _, _, _ in switches += 1; return .failure(.interrupted) }
         system.focused = nil; system.frontPID = nil
@@ -391,7 +398,7 @@ final class SendToSpaceTests: XCTestCase {
 
     func testSpaceMenuUsesTheVisibleFrontWindowWhenAXFocusIsTemporarilyMissing() throws {
         make()
-        sender()
+        recordMenuMoves()
         system.focused = nil
         system.frontWindow = WindowID(2)
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
@@ -404,12 +411,12 @@ final class SendToSpaceTests: XCTestCase {
         XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         drain()
         XCTAssertEqual(sends.map(\.0), [2])
-        XCTAssertEqual(system.space, 7)
+        XCTAssertEqual(system.space, 9)
     }
 
     func testSpaceMenuAcceptsAWindowSendDuringAutomaticArrangement() throws {
         make()
-        sender()
+        recordMenuMoves()
         coordinator.operationsQueue.suspend()
         var resumed = false
         defer { if !resumed { coordinator.operationsQueue.resume(); drain() } }
@@ -430,7 +437,7 @@ final class SendToSpaceTests: XCTestCase {
         drain(); drain()
         XCTAssertEqual(sends.map(\.0), [2])
         XCTAssertEqual(sends.map(\.1), [9])
-        XCTAssertEqual(system.space, 7)
+        XCTAssertEqual(system.space, 9)
     }
 
     func testMenuSendUsesTheVisibleWindowWhenAXStillNamesAnotherWindowInTheSameApp() throws {
@@ -545,7 +552,7 @@ final class SendToSpaceTests: XCTestCase {
 
     func testAnOpenMenuRecoversWithoutRebuildingOrChangingItsDestination() throws {
         make()
-        sender()
+        recordMenuMoves()
         system.focused = nil
         system.frontPID = nil
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
@@ -566,7 +573,7 @@ final class SendToSpaceTests: XCTestCase {
         XCTAssertTrue(item.isEnabled, "the tracking-mode timer refreshes a transiently unavailable window")
         delegate.menuNeedsUpdate(menu)
         XCTAssertTrue(destinations.items.last === item, "no rebuild under the pointer")
-        XCTAssertEqual((item.representedObject as? EditCommandBox)?.command, .sendToSpace(.id(9)))
+        XCTAssertEqual((item.representedObject as? EditCommandBox)?.command, .moveToSpace(.id(9)))
         XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         drain()
         XCTAssertEqual(sends.map(\.1), [9])
@@ -574,7 +581,7 @@ final class SendToSpaceTests: XCTestCase {
 
     func testAnOpenMenuDoesNotSilentlyAdoptADifferentWindow() throws {
         make()
-        sender()
+        recordMenuMoves()
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
         let menu = NSMenu()
         delegate.menuNeedsUpdate(menu)

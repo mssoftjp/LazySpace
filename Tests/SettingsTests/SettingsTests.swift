@@ -790,35 +790,17 @@ final class PlacementTests: XCTestCase {
     }
 }
 
-/// `follow-moved-window`: makes the `move-to-space-*` shortcuts and the menu follow the moved window.
-final class FollowMovedWindowSettingTests: XCTestCase {
-    func testDefaultsOffLoadsRendersAndRejectsNonBool() throws {
-        XCTAssertFalse(Config().followMovedWindow)
-        XCTAssertFalse(try Config.load(toml: "gap = 4\n").followMovedWindow)
-        XCTAssertEqual(try Config.load(toml: Config.template), Config(), "the template states the default")
-        XCTAssertTrue(Config.template.contains("follow-moved-window = false"))
-        let on = try Config.load(toml: "follow-moved-window = true\n")
-        XCTAssertTrue(on.followMovedWindow)
-        XCTAssertTrue(on.render().contains("follow-moved-window = true\n"))
-        XCTAssertEqual(try Config.load(toml: on.render()), on)
-        for bad in ["1", "\"yes\""] {
-            XCTAssertThrowsError(try Config.load(toml: "follow-moved-window = \(bad)\n"), bad) { error in
-                XCTAssertEqual((error as? Config.LoadError)?.problems, ["follow-moved-window must be true or false."])
-            }
-        }
-    }
-
-    func testSpacesHeadingStatesWhatTheRowsDo() {
-        XCTAssertEqual(ShortcutSection.spaces.detail, ShortcutSection.spaces.detail(follow: false))
-        XCTAssertEqual(ShortcutSection.spaces.detail(follow: false), "Sends the window and stays on the current Space.")
-        XCTAssertEqual(ShortcutSection.spaces.detail(follow: true), "Moves the window and switches to that Space.")
-        XCTAssertEqual(ShortcutSection.stepwise.detail(follow: true), "")
+final class WindowMoveSettingsTests: XCTestCase {
+    func testMovesAlwaysFollowAndHaveNoSetting() throws {
+        XCTAssertEqual(try Config.load(toml: Config.template), Config())
+        XCTAssertTrue(Config.template.contains("Move the focused window to Desktop 1 and switch to it"))
+        XCTAssertThrowsError(try Config.load(toml: "follow-moved-window = false"))
+        XCTAssertEqual(ShortcutSection.spaces.detail, "Moves the window and switches to that Space.")
+        XCTAssertEqual(ShortcutSection.stepwise.detail, "")
         let commands = Config.commandNames.map { ($0, $0) }
-        for follow in [false, true] {
-            let rows = ShortcutList.rows(commands: commands, saved: Config.defaultKeys, draft: Config.defaultKeys, search: "", follow: follow)
-            let heading = rows.compactMap { row -> ShortcutHeading? in if case .heading(let h) = row, h.section == .spaces { return h } else { return nil } }.first
-            XCTAssertEqual(heading?.detail, ShortcutSection.spaces.detail(follow: follow))
-        }
+        let rows = ShortcutList.rows(commands: commands, saved: Config.defaultKeys, draft: Config.defaultKeys, search: "")
+        let heading = rows.compactMap { row -> ShortcutHeading? in if case .heading(let h) = row, h.section == .spaces { return h } else { return nil } }.first
+        XCTAssertEqual(heading?.detail, ShortcutSection.spaces.detail)
     }
 }
 

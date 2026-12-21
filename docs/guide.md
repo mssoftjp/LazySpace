@@ -51,7 +51,7 @@ If a Space should be left alone, uncheck **Automatically Arrange This Space** in
 | Item | What it does |
 |---|---|
 | **Keep Desktop Numbers Fixed…** | Opens System Settings › Desktop & Dock at **Automatically rearrange Spaces based on most recent use**. Turn it off and desktop numbers stop changing. Shown only while it is on and a display has two or more desktops |
-| **Move Window to Space** | Sends the focused window to another desktop, on this display or another one. The Space you are on does not change unless **When moving a window to another Space, switch to that Space** is on in Settings › Shortcuts (see the note on other displays below). Shown when there are two or more desktops, except on a full-screen Space |
+| **Move Window to Space** | Moves the focused window and switches to its destination. Shown when there are two or more desktops, except on a full-screen Space |
 | **Edit Layout** | Layout actions for the focused window |
 | **Automatically Arrange This Space** | Turns automatic arrangement on or off for the current Space |
 | **Arrange Now** | Arranges the current Space now and starts tiling it (`⌥⇧A`). It does not change the automatic setting above |
@@ -64,7 +64,7 @@ The number next to the icon is the desktop you are on. With more than one displa
 
 While LazySpace is paused, the icon and the number are dimmed. While LazySpace needs your attention (access turned off, a change to the configuration file that can't be applied, automatic arrangement stopped), a dot appears at the icon's top right, whether notifications are on or off, and goes away once that is fixed. Turning off automatic arrangement for this Space does not change the icon.
 
-The list at the top of the menu shows your Spaces and the apps in each. With more than one display, both lists are grouped under each display's name as macOS shows it (in System Settings › Displays), and the check mark is on the Space each display is showing. When two displays have the same name, a number in display order is added, such as "LG HDR 4K (1)". Choosing a Space of another display in the top list switches to it. Right-clicking a Space in the top list sends the focused window there, the same as choosing it in **Move Window to Space**.
+The list at the top of the menu shows your Spaces and the apps in each. With more than one display, both lists are grouped under each display's name as macOS shows it (in System Settings › Displays), and the check mark is on the Space each display is showing. When two displays have the same name, a number in display order is added, such as "LG HDR 4K (1)". Choosing a Space of another display in the top list switches to it. Right-clicking a Space in the top list moves the focused window there and switches to that Space, the same as choosing it in **Move Window to Space**.
 
 ### Keyboard shortcuts
 
@@ -88,7 +88,7 @@ Hold the modifier keys of a shortcut (⌥ for the defaults) for about a second t
 | `⌥⇧A` | Arrange this Space now | Arrange This Space (in the menu, Arrange Now) |
 | `⌥⇧I` | Add one waiting window | Add One Waiting Window |
 | `⌥1` … `⌥9` | Switch to Desktop 1–9 | Switch to Desktop 1 … Switch to Desktop 9 |
-| `⌥⇧1` … `⌥⇧9` | Send the focused window to Desktop 1–9 and stay here, or go with it when that is turned on (see Spaces below) | Send Window to Desktop 1 … Send Window to Desktop 9 (Move Window to Desktop 1 and Follow … when turned on) |
+| `⌥⇧1` … `⌥⇧9` | Move the focused window and switch to Desktop 1–9 | Move Window to Desktop 1 and Follow … Move Window to Desktop 9 and Follow |
 | `⌥⇥` | Go back to the previous Space | Switch to Last Used Space |
 
 `⌥` Option, `⇧` Shift, `⌃` Control, `⌘` Command. On some keyboard layouts, Option with a letter types a special character; Settings warns you, and you can pick other keys.
@@ -124,8 +124,7 @@ Turn on **Limit window width to twice the screen height** to center wide windows
 ### Spaces
 
 - `⌥1`–`⌥9` (or `lazyspace space N`) switch to a numbered desktop, counted in Mission Control order. Full-screen and Split View Spaces are not numbered. With more than one display, numbers count the desktops of each display, and these shortcuts use the display with the focused window.
-- `⌥⇧1`–`⌥⇧9` (or `lazyspace move-to-space N`) send the focused window to another desktop while you stay where you are. Add `--follow` on the command line to go with it. To reach a desktop of another display, use the menu or add `--display N` on the command line (the display's position in `lazyspace list-spaces`). macOS gives focus to the window on that display; LazySpace brings back the window that was in front before it so you stay on this display, and if there is none, or it cannot be brought back, focus stays with the sent window.
-- To go with the window when you use the shortcuts or the menu, turn on **When moving a window to another Space, switch to that Space** in Settings › Shortcuts (`follow-moved-window` in the file). `⌥⇥` takes you back. The command line is not affected: `lazyspace move-to-space N` always stays, and `--follow` always goes with the window.
+- Use `⌥⇧1`–`⌥⇧9`, the menu, or `lazyspace move-to-space N` to move the focused window and switch to its destination desktop. Press `⌥⇥` to return. On macOS 27.3, you can move windows only within the same display. The move requires the Mission Control shortcut for the direction of travel and a draggable title bar. LazySpace stops if another window covers the center of the title bar.
 - Switching uses what your Mac already has: the macOS shortcut **Switch to Desktop N** when it is on, a window or app on the destination, and otherwise the Mission Control shortcuts **Move left a Space** and **Move right a Space** (on by default). LazySpace never changes these shortcuts, and sends nothing when one it needs is off.
 - For numbers that do not change, turn off **Automatically rearrange Spaces based on most recent use** in System Settings › Desktop & Dock.
 - Pressing a key or the mouse while LazySpace is switching stops the operation.
@@ -136,8 +135,8 @@ Choose **Settings…** from the menu bar.
 
 - **General**: access, **Open at Login**, language, and notifications.
 - **Arrangement**: keeping fixed-size windows next to arranged windows, the window width limit, spacing between windows, where new windows go, the most windows in a row, and an optional border around the focused window.
-- **Shortcuts**: shortcuts for the main mode. Double-click a shortcut or press Return to change it; Delete removes it, Option-Delete restores its default, and **Restore Defaults** resets the whole list. Below the list, a warning appears only when switching to the neighboring Space cannot work, and it says what to change. Above the list, **When moving a window to another Space, switch to that Space** makes the Spaces shortcuts and the menu go with the window they move.
-- **Apps**: apps whose windows are never tiled, kept floating, or opened on another desktop. Each row shows the app's name and its bundle identifier; the name comes from the running app or the installed app, so it is blank for an app that is not installed and for a prefix rule such as `com.microsoft.*`. The identifier is the editable part. Right-click a row to choose **Don't Arrange**, **Floating**, or **Open on Desktop** and a desktop from 1 to 9. Choosing another action for a row that opens on a desktop drops its desktop number and `follow`. `follow` and title conditions are set in the configuration file.
+- **Shortcuts**: shortcuts for the main mode. Double-click a shortcut or press Return to change it; Delete removes it, Option-Delete restores its default, and **Restore Defaults** resets the whole list. Below the list, a warning appears only when switching to the neighboring Space cannot work, and it says what to change.
+- **Apps**: apps whose windows are never tiled, kept floating, or opened on another desktop. Each row shows the app's name and its bundle identifier; the name comes from the running app or the installed app, so it is blank for an app that is not installed and for a prefix rule such as `com.microsoft.*`. The identifier is the editable part. Right-click a row to choose **Don't Arrange**, **Floating**, or **Open on Desktop** and a desktop from 1 to 9. **Open on Desktop** is unavailable on macOS 27.3. Choosing another action for a row that opens on a desktop drops its desktop number and `follow`. `follow` and title conditions are set in the configuration file.
 - **Advanced**: the configuration file.
 - **About**: the version, a link to the source on GitHub, updates, and **Show Introduction…**.
 
@@ -150,6 +149,8 @@ Changes are saved as you make them. The language follows macOS unless you choose
 LazySpace sends no notifications unless you turn them on. Check **Notify when LazySpace needs your attention** in Settings › **General** to get a macOS notification when LazySpace needs your attention: its access is turned off, automatic arrangement stops (for example while Stage Manager is on), or a change to the configuration file cannot be applied. Nothing else sends a notification. When you turn it on, macOS asks once whether LazySpace may send notifications. Choose how they appear (**Temporary** or **Persistent**) in System Settings › Notifications. They make no sound. Clicking a notification opens the place where you fix the problem. A configuration file that is already broken when LazySpace starts is shown in the menu and in Settings, not as a notification.
 
 ## Updates
+
+If your configuration file contains `follow-moved-window`, remove that line before updating. Manual moves always switch to the destination.
 
 LazySpace checks GitHub for a new version once a day. When one is available, nothing pops up: Settings › **About** shows it with **Update…**, and the menu bar menu shows **Update LazySpace to 0.5.1…** (with the new version). Either opens an alert where you install it, choose **Remind Me Later**, or skip that version. Installing quits LazySpace and reopens the new version; nothing installs on its own. **Check for Updates…** in About checks right away, and also shows a version you skipped. To stop the daily check, uncheck **Automatically check for updates** in About; **Check for Updates…** still works.
 
@@ -167,7 +168,6 @@ You can change settings in the Settings window or in the file `~/.config/lazyspa
 | `gap` | `0` | Space between windows, 0–200 points (rounded to whole points). `[gaps]` sets `inner-horizontal`, `inner-vertical`, `outer-left`, `outer-top`, `outer-right`, and `outer-bottom` separately (each 0–200) |
 | `limit-window-width` | `false` | Limit each tiled window to twice the full height of its display, subject to the app’s minimum width |
 | `place-dialogs-beside` | `false` | After you switch away from a fixed-size window (such as Calculator or an alert), move it to a strip at the right or bottom edge; arranged windows use the rest |
-| `follow-moved-window` | `false` | After a shortcut or the menu moves a window to another Space, switch to that Space too. The command line is not affected |
 | `new-window-placement` | `"beside-focused"` | Where new windows join. `"end"` adds them at the end. With a number for `max-columns`, new windows go to the end of rows LazySpace built either way |
 | `max-columns` | `"auto"` | The most windows in a row: `"auto"` or 1–10. Windows beyond it go to another row (see Rows and wide screens above) |
 | `focus-after-close` | `true` | After the focused window closes, focus a nearby window if no window on this Space has focus |
@@ -209,7 +209,9 @@ zoom = "none"                  # remove a shortcut
 space-1 = "f1"
 ```
 
-Hooks receive details in environment variables: `LAZYSPACE_SPACE_ID` and `LAZYSPACE_PREV_SPACE_ID`, `LAZYSPACE_MODE`, or `LAZYSPACE_WINDOW_ID`, `LAZYSPACE_APP`, `LAZYSPACE_FROM_SPACE`, `LAZYSPACE_TO_SPACE`, `LAZYSPACE_FROM_DISPLAY`, `LAZYSPACE_TO_DISPLAY`, `LAZYSPACE_FROM_SPACE_ID`, and `LAZYSPACE_TO_SPACE_ID`. `LAZYSPACE_FROM_SPACE` and `LAZYSPACE_TO_SPACE` are desktop numbers counted on their own display, and are empty for a Space that has no number; `LAZYSPACE_FROM_DISPLAY` and `LAZYSPACE_TO_DISPLAY` are display positions as in `list-spaces`, and are empty when unknown; the variables ending in `_SPACE_ID` are macOS Space IDs, and `LAZYSPACE_WINDOW_ID` is the window ID. Window titles are never passed. `exec-on-window-sent` runs only after a Space rule sends a window, not after sends from the menu or the command line. Space rules send only windows that open while LazySpace is running.
+Hooks receive details in environment variables: `LAZYSPACE_SPACE_ID` and `LAZYSPACE_PREV_SPACE_ID`, `LAZYSPACE_MODE`, or `LAZYSPACE_WINDOW_ID`, `LAZYSPACE_APP`, `LAZYSPACE_FROM_SPACE`, `LAZYSPACE_TO_SPACE`, `LAZYSPACE_FROM_DISPLAY`, `LAZYSPACE_TO_DISPLAY`, `LAZYSPACE_FROM_SPACE_ID`, and `LAZYSPACE_TO_SPACE_ID`. `LAZYSPACE_FROM_SPACE` and `LAZYSPACE_TO_SPACE` are desktop numbers counted on their own display, and are empty for a Space that has no number; `LAZYSPACE_FROM_DISPLAY` and `LAZYSPACE_TO_DISPLAY` are display positions as in `list-spaces`, and are empty when unknown; the variables ending in `_SPACE_ID` are macOS Space IDs, and `LAZYSPACE_WINDOW_ID` is the window ID. Window titles are never passed. `exec-on-window-sent` runs only after a Space rule sends a window, not after manual moves. Space rules send only windows that open while LazySpace is running.
+
+On macOS 27.3, `action = "space"` cannot send new windows, so `exec-on-window-sent` does not run.
 
 Hooks run with their own macOS permissions, not LazySpace's Accessibility access. Most commands need none. A hook that should arrange windows can call `lazyspace`.
 
@@ -244,7 +246,7 @@ lazyspace list-windows     # windows in this Space, and why any are not tiled
 lazyspace arrange
 lazyspace focus left
 lazyspace space 2
-lazyspace move-to-space 3 --follow
+lazyspace move-to-space 3
 ```
 
 Run `lazyspace help` for every command. Commands that talk to the app accept `--json` for machine-readable output (`help` and `version` print text only); read the structured fields, because messages follow the display language. Exit codes: `0` completed, `1` refused, partial, or interrupted, `2` could not reach the app. For scripts and AI agents, see [Scripting and agents](scripting.md).

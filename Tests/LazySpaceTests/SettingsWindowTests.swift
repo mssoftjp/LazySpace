@@ -215,29 +215,15 @@ final class SettingsWindowTests: XCTestCase {
         assertNoGlobalSaveControls()
     }
 
-    /// `follow-moved-window`: the checkbox above the shortcut list saves only its line and relabels the Spaces rows and heading at once.
-    func testFollowCheckboxSavesItsLineAndRelabelsTheSpacesRows() throws {
+    func testWindowTransferRowsAlwaysFollowWithoutACheckbox() throws {
         try load(Config())
         let table = try shortcutTable()
-        assertRow("Send Window to Desktop 3", in: table)
-        assertRow("Sends the window and stays on the current Space.", in: table)
-        let original = try String(contentsOf: coordinator.configURL, encoding: .utf8)
-        let box = try button(SettingsCopy.followMovedWindowTitle)
-        XCTAssertEqual(box.state, .off)
-        box.performClick(nil)
-        var expected = Config()
-        expected.followMovedWindow = true
-        XCTAssertEqual(coordinator.config, expected, "only this choice changes")
-        let saved = try String(contentsOf: coordinator.configURL, encoding: .utf8)
-        XCTAssertEqual(saved, original.replacingOccurrences(of: "follow-moved-window = false", with: "follow-moved-window = true"))
-        let on = try shortcutTable()
-        assertRow("Move Window to Desktop 3 and Follow", in: on)
-        assertRow("Moves the window and switches to that Space.", in: on)
-        XCTAssertNil(row(labeled: "Send Window to Desktop 3", in: on))
-        XCTAssertEqual(try button(SettingsCopy.followMovedWindowTitle).state, .on)
-        try button(SettingsCopy.followMovedWindowTitle).performClick(nil)
-        XCTAssertFalse(coordinator.config.followMovedWindow)
-        assertRow("Send Window to Desktop 3", in: try shortcutTable())
+        assertRow("Move Window to Desktop 3 and Follow", in: table)
+        assertRow("Moves the window and switches to that Space.", in: table)
+        XCTAssertNil(row(labeled: "Send Window to Desktop 3", in: table))
+        XCTAssertFalse(views().compactMap { $0 as? NSButton }.contains {
+            $0.title == "When moving a window to another Space, switch to that Space"
+        })
         assertNoGlobalSaveControls()
     }
 
@@ -2237,6 +2223,17 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(SettingsRules.rule(following, choosing: .ignore), .init(app: "com.example.mail", action: .ignore))
         XCTAssertEqual(SettingsRules.rule(titled, choosing: .space), titled, "a desktop rule always has a number")
         XCTAssertEqual(SettingsRules.rule(titled, choosing: .space, space: 100), titled, "the parser accepts desktops 1 to 99")
+    }
+
+    func testOpenOnDesktopIsUnavailableWithoutDirectMoves() throws {
+        var config = Config()
+        config.rules = [.init(app: "com.example.one", action: .ignore)]
+        try load(config)
+        coordinator.sendAvailableOverride = false
+        let item = try appsMenuItem(row: 0, "Open on Desktop")
+        XCTAssertFalse(item.isEnabled)
+        XCTAssertNotNil(item.toolTip)
+        XCTAssertTrue(try appsMenuItem(row: 0, "Floating").isEnabled)
     }
 
     /// Right-clicking a rule offers each action, with the rule's own action checked; a desktop above 9 is listed too.

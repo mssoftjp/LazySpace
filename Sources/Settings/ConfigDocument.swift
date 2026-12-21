@@ -118,7 +118,6 @@ public enum ConfigDocument {
             try syncBool("limit-window-width", previous.limitWindowWidth, next.limitWindowWidth)
             if previous.maxColumns != next.maxColumns { try setRoot("max-columns", Config.maxColumnsLiteral(next.maxColumns)) }
             try syncBool("place-dialogs-beside", previous.placeDialogsBeside, next.placeDialogsBeside)
-            try syncBool("follow-moved-window", previous.followMovedWindow, next.followMovedWindow)
             try syncString("language", previous.language, next.language)
             try syncString("new-window-placement", previous.newWindowPlacement.rawValue, next.newWindowPlacement.rawValue)
             try syncSize("preferred-minimum", previous.preferredMinimum, next.preferredMinimum)

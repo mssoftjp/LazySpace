@@ -456,6 +456,17 @@ final class CrossDisplayTests: XCTestCase {
         XCTAssertEqual(missing, .spaceNotFound)
     }
 
+    func testMoveToAnotherDisplayNeedsDirectSupportBeforeStarting() {
+        make(layoutOnTwenty: false)
+        coordinator.sendAvailableOverride = false
+        coordinator.spaceMoverOverride = { _, _, _, _ in XCTFail("unexpected move"); return .failure(.interrupted) }
+        guard case .refused(_, let code) = coordinator.edit(.moveToSpace(.id(21)), source: "test") else {
+            drain()
+            return XCTFail("accepted an unreachable destination")
+        }
+        XCTAssertEqual(code, .spaceUnavailable)
+    }
+
     /// `--follow` to another display: the direct move keeps the old frame, so the window is fitted onto that display after arriving.
     func testFollowingToAnotherDisplayFitsTheWindowThere() throws {
         make(layoutOnTwenty: false)
@@ -571,7 +582,7 @@ final class CrossDisplaySurfaceTests: XCTestCase {
         XCTAssertEqual(invocation(["move-to-space", "2", "--display", "2"])?.arg, "move-to-space-2@2")
         XCTAssertEqual(invocation(["move-to-space", "2", "--display", "2", "--follow"])?.arg, "move-to-space-follow-2@2")
         XCTAssertEqual(invocation(["space", "1", "--display", "3"])?.arg, "space-1@3")
-        XCTAssertEqual(EditCommand.parse("move-to-space-2@2"), .sendToSpace(.desktop(2, display: 2)))
+        XCTAssertEqual(EditCommand.parse("move-to-space-2@2"), .moveToSpace(.desktop(2, display: 2)))
         XCTAssertEqual(EditCommand.parse("space-1@3"), .space(.desktop(1, display: 3)))
         XCTAssertNil(EditCommand.parse("space-next@2"))
         XCTAssertTrue(isError(["space", "next", "--display", "2"]), "--display takes a desktop number only")

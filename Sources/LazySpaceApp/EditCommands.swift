@@ -32,7 +32,7 @@ enum EditCommand: Equatable {
     case space(SpaceTarget)
     /// Moves the focused window to another Space and shows that Space (`move-to-space --follow`).
     case moveToSpace(SpaceTarget)
-    /// Sends the focused window to another Space without switching (default `move-to-space`; only with the direct move).
+    /// Internal send-only operation. No user command resolves to it.
     case sendToSpace(SpaceTarget)
     /// Native full screen toggle (AXFullScreen).
     case fullscreen
@@ -42,7 +42,7 @@ enum EditCommand: Equatable {
     /// CLI forms: focus-left, swap-right, move-down, join-up, resize-width +0.05, resize-smart -0.05, balance, toggle-split, float, zoom, focus-back, undo, close,
     /// space-3 / space-next / space-prev / space-back, move-to-space-3 / move-to-space-next / move-to-space-prev, fullscreen, minimize,
     static func parse(_ text: String) -> EditCommand? {
-        for (prefix, make) in [("move-to-space-follow-", EditCommand.moveToSpace), ("move-to-space-", EditCommand.sendToSpace), ("space-", EditCommand.space)]
+        for (prefix, make) in [("move-to-space-follow-", EditCommand.moveToSpace), ("move-to-space-", EditCommand.moveToSpace), ("space-", EditCommand.space)]
         where text.hasPrefix(prefix) {
             guard let target = SpaceTarget.parse(String(text.dropFirst(prefix.count))) else { return nil }
             if prefix != "space-", target == .back { return nil }
@@ -166,12 +166,6 @@ enum EditCommand: Equatable {
         case .fullscreen: return "edit:fullscreen"
         case .minimize: return "edit:minimize"
         }
-    }
-
-    /// `follow-moved-window`: a default send becomes "move and follow". Resolved where the user acts (shortcuts, the menu), never for the command line.
-    func following(_ on: Bool) -> EditCommand {
-        if on, case .sendToSpace(let target) = self { return .moveToSpace(target) }
-        return self
     }
 }
 
@@ -553,13 +547,12 @@ struct HotkeyBinding: Equatable {
         }
     }
 
-    /// Bindings of the given mode; empty for an undeclared mode. `move-to-space-*` follow when `follow-moved-window` is on.
+    /// Bindings of the given mode; empty for an undeclared mode.
     static func from(_ config: Config, mode: String = Config.mainModeName) -> [HotkeyBinding] {
         guard let keys = config.keys(forMode: mode) else { return [] }
         var out: [HotkeyBinding] = []
         for (name, key) in keys.sorted(by: { $0.key < $1.key }) {
-            guard var action = action(forCommand: name) else { continue }
-            if case .edit(let command) = action { action = .edit(command.following(config.followMovedWindow)) }
+            guard let action = action(forCommand: name) else { continue }
             out.append(HotkeyBinding(keyCode: key.keyCode, modifiers: key.carbonModifiers, action: action, display: key.display))
         }
         return out

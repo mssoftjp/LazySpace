@@ -19,8 +19,7 @@ private struct Listing: SpaceListing {
     func currentDisplayUUIDs() -> [UInt64: String]? { uuids }
 }
 
-/// `follow-moved-window`: the `move-to-space-*` shortcuts, the "Move Window to Space" rows, and the right-click on a Space follow the window;
-/// the command line does not. Windows 1 (pid 101) and 2 (pid 102) are on Space 7 (Desktop 1), window 2 in front.
+/// All manual entry points move the focused window and switch to its destination.
 final class FollowMovedWindowTests: XCTestCase {
     private var root: URL!
     private var system: CoordinatorSystem!
@@ -35,7 +34,7 @@ final class FollowMovedWindowTests: XCTestCase {
         if let root { try? FileManager.default.removeItem(at: root) }
     }
 
-    private func make(_ config: String = "follow-moved-window = true\n") throws {
+    private func make(_ config: String = "") throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let configURL = root.appendingPathComponent("config.toml")
@@ -140,40 +139,21 @@ final class FollowMovedWindowTests: XCTestCase {
 
     // MARK: - Resolution
 
-    func testOnlyDefaultSendsBecomeFollows() {
-        for target: SpaceTarget in [.index(3), .next, .prev, .id(9), .desktop(2, display: 1)] {
-            XCTAssertEqual(EditCommand.sendToSpace(target).following(true), .moveToSpace(target))
-            XCTAssertEqual(EditCommand.sendToSpace(target).following(false), .sendToSpace(target))
-            XCTAssertEqual(EditCommand.moveToSpace(target).following(true), .moveToSpace(target))
-            XCTAssertEqual(EditCommand.moveToSpace(target).following(false), .moveToSpace(target))
-        }
-        for command: EditCommand in [.space(.index(3)), .space(.back), .focus(.left), .close, .minimize] {
-            XCTAssertEqual(command.following(true), command)
-        }
-    }
-
-    func testShortcutsFollowInEveryModeOnlyWhenTheSettingIsOn() throws {
-        let text = """
-        [keys]
-        move-to-space-follow-4 = "alt-ctrl-4"
+    func testShortcutsFollowInEveryMode() throws {
+        let config = try Config.load(toml: """
         [mode.service.keys]
         mode-main = "esc"
         move-to-space-5 = "5"
-        """
-        for follow in [false, true] {
-            let config = try Config.load(toml: "follow-moved-window = \(follow)\n" + text)
-            let main = HotkeyBinding.from(config)
-            for n in 1...9 {
-                let key = try XCTUnwrap(Config.defaultKeys["move-to-space-\(n)"])
-                let binding = try XCTUnwrap(main.first { $0.keyCode == key.keyCode && $0.modifiers == key.carbonModifiers })
-                XCTAssertEqual(binding.command, follow ? .moveToSpace(.index(n)) : .sendToSpace(.index(n)))
-                XCTAssertEqual(binding.label, follow ? "Move Window to Desktop \(n) and Follow" : "Send Window to Desktop \(n)")
-            }
-            XCTAssertTrue(main.contains { $0.command == .moveToSpace(.index(4)) }, "explicit follow always follows")
-            XCTAssertEqual(main.contains { $0.command == .sendToSpace(.index(4)) }, !follow)
-            let service = HotkeyBinding.from(config, mode: "service")
-            XCTAssertEqual(service.first { $0.display == "5" }?.command, follow ? .moveToSpace(.index(5)) : .sendToSpace(.index(5)))
+        """)
+        let main = HotkeyBinding.from(config)
+        for n in 1...9 {
+            let key = try XCTUnwrap(Config.defaultKeys["move-to-space-\(n)"])
+            let binding = try XCTUnwrap(main.first { $0.keyCode == key.keyCode && $0.modifiers == key.carbonModifiers })
+            XCTAssertEqual(binding.command, .moveToSpace(.index(n)))
+            XCTAssertEqual(binding.label, "Move Window to Desktop \(n) and Follow")
         }
+        let service = HotkeyBinding.from(config, mode: "service")
+        XCTAssertEqual(service.first { $0.display == "5" }?.command, .moveToSpace(.index(5)))
     }
 
     // MARK: - Shortcuts and the command line
@@ -191,17 +171,14 @@ final class FollowMovedWindowTests: XCTestCase {
         XCTAssertEqual(coordinator.testingSpaceBookkeeping().previous, 7, "⌥⇥ returns to the source")
     }
 
-    func testTheCommandLineIgnoresTheSetting() throws {
+    func testTheCommandLineFollowsByDefault() throws {
         try make()
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator, receipts: MutationReceiptRegistry(now: { 10_000 }))
         let token = try XCTUnwrap(delegate.handle(.init(cmd: "request-token.v3")).requestID)
         let response = delegate.handle(.init(cmd: "edit.v3", arg: "move-to-space-3", requestID: token))
         XCTAssertEqual(response.code, "pending", response.message)
         drain()
-        XCTAssertEqual(sends.map(\.1), [9])
-        XCTAssertTrue(moves.isEmpty, "move-to-space without --follow always stays")
-        XCTAssertEqual(system.space, 7)
-        XCTAssertEqual(coordinator.lastResult?.kind, "send-to-space")
+        assertFollowed()
     }
 
     // MARK: - Menu
@@ -235,37 +212,6 @@ final class FollowMovedWindowTests: XCTestCase {
     }
 
     /// The rows' commands and shortcuts come from the configuration the menu opened with; a change applies from the next open.
-    func testAnOpenMenuKeepsTheSettingItOpenedWith() throws {
-        let keys = "[keys]\nmove-to-space-3 = \"none\"\nmove-to-space-follow-3 = \"alt-ctrl-3\"\n"
-        try make("follow-moved-window = true\n" + keys)
-        let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
-        let menu = NSMenu()
-        delegate.menuNeedsUpdate(menu)
-        delegate.menuWillOpen(menu)
-        let item = try transferRow(menu, to: 9)
-        XCTAssertEqual(item.keyEquivalent, "3")
-        XCTAssertEqual(item.keyEquivalentModifierMask, [.option, .control])
-        try setConfig("follow-moved-window = false\n" + keys)
-        XCTAssertFalse(coordinator.config.followMovedWindow)
-        delegate.menuNeedsUpdate(menu)
-        XCTAssertEqual(item.keyEquivalentModifierMask, [.option, .control], "the open menu is not rebuilt")
-        XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-        drain()
-        delegate.menuDidClose(menu)
-        assertFollowed()
-
-        system.space = 7; system.spaceOf[WindowID(2)] = 7; moves = []
-        let next = NSMenu()
-        delegate.menuNeedsUpdate(next)
-        let row = try transferRow(next, to: 9)
-        XCTAssertEqual((row.representedObject as? EditCommandBox)?.command, .sendToSpace(.id(9)))
-        XCTAssertEqual(row.keyEquivalent, "", "the explicit follow key is not a send's shortcut")
-        XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(row.action), to: row.target, from: row))
-        drain()
-        XCTAssertTrue(moves.isEmpty)
-        XCTAssertEqual(sends.map(\.1), [9])
-    }
-
     func testRightClickOnASpaceFollowsAndLeftClickStillSwitches() throws {
         try make()
         var switches = 0
@@ -338,28 +284,22 @@ final class FollowMovedWindowTests: XCTestCase {
 
     // MARK: - Queued commands
 
-    func testAQueuedShortcutKeepsTheMeaningItWasPressedWith() throws {
-        for follow in [true, false] {
-            try make("follow-moved-window = \(follow)\n")
-            let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
-            let key = try XCTUnwrap(Config.defaultKeys["move-to-space-3"])
-            let binding = try XCTUnwrap(HotkeyBinding.from(coordinator.config).first { $0.keyCode == key.keyCode && $0.modifiers == key.carbonModifiers })
-            holdBusy()
-            delegate.testingPerformHotkey(binding.action, source: "hotkey ⌥⇧3")
-            XCTAssertEqual(coordinator.pendingUserWork, 1)
-            try setConfig("follow-moved-window = \(!follow)\n")
-            coordinator.operationsQueue.resume()
-            drain(); drain()
-            XCTAssertEqual(moves.count, follow ? 1 : 0, "follow \(follow)")
-            XCTAssertEqual(sends.count, follow ? 0 : 1, "follow \(follow)")
-            coordinator = nil
-            try? FileManager.default.removeItem(at: root)
-        }
+    func testAQueuedShortcutStillFollowsAfterReload() throws {
+        try make()
+        let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
+        let binding = try XCTUnwrap(HotkeyBinding.from(coordinator.config).first { $0.command == .moveToSpace(.index(3)) })
+        holdBusy()
+        delegate.testingPerformHotkey(binding.action, source: "hotkey ⌥⇧3")
+        XCTAssertEqual(coordinator.pendingUserWork, 1)
+        do { try setConfig("gap = 2\n") } catch { coordinator.operationsQueue.resume(); throw error }
+        coordinator.operationsQueue.resume()
+        drain(); drain()
+        assertFollowed()
     }
 
     // MARK: - Without the direct move
 
-    func testWithoutTheDirectMoveTheSettingMakesShortcutsWork() throws {
+    func testShortcutsFollowWithoutTheDirectMove() throws {
         try make()
         coordinator.sendAvailableOverride = false
         let delegate = AppDelegate(showReadyAtLaunch: false, coordinator: coordinator)
@@ -368,39 +308,5 @@ final class FollowMovedWindowTests: XCTestCase {
         delegate.testingPerformHotkey(binding.action, source: "hotkey ⌥⇧3")
         drain()
         assertFollowed()
-    }
-
-    func testTheRefusalWithoutTheDirectMoveNamesWhatTheUserCanDo() throws {
-        try make("follow-moved-window = false\n")
-        coordinator.sendAvailableOverride = false
-        let title = SettingsCopy.followMovedWindowTitle
-        for source in ["hotkey ⌥⇧3", "menu"] {
-            guard case .refused(let message, let code) = coordinator.edit(.sendToSpace(.index(3)), source: source) else { return XCTFail(source) }
-            XCTAssertEqual(code, .sendUnavailable)
-            XCTAssertTrue(message.contains("turn on “\(title)” in Settings › Shortcuts"), message)
-            XCTAssertFalse(message.contains("--follow"), message)
-        }
-        guard case .refused(let message, _) = coordinator.edit(.sendToSpace(.index(3)), source: "agent") else { return XCTFail("agent") }
-        XCTAssertTrue(message.contains("move-to-space --follow"), message)
-        XCTAssertFalse(message.contains(title), message)
-        XCTAssertTrue(sends.isEmpty && moves.isEmpty)
-    }
-
-    /// A send accepted before the setting was turned on is still refused, and the hint does not ask for what is already on.
-    func testAQueuedSendAfterTheSettingTurnsOnSuggestsTryingAgain() throws {
-        try make("follow-moved-window = false\n")
-        coordinator.sendAvailableOverride = false
-        holdBusy()
-        guard case .started(let ticket) = coordinator.edit(.sendToSpace(.index(3)), source: "hotkey ⌥⇧3") else {
-            coordinator.operationsQueue.resume()
-            return XCTFail("not queued")
-        }
-        try setConfig("follow-moved-window = true\n")
-        coordinator.operationsQueue.resume()
-        drain(); drain()
-        let message = try XCTUnwrap(coordinator.result(id: ticket)?.message)
-        XCTAssertTrue(message.contains("Try again to move the window and switch to its Space."), message)
-        XCTAssertFalse(message.contains("turn on"), message)
-        XCTAssertTrue(sends.isEmpty && moves.isEmpty)
     }
 }

@@ -88,11 +88,11 @@ enum CheatsheetLayout {
             var rows: [Row] = []
             var done = Set<String>()
             for name in names where !done.contains(name) {
-                if let (row, used) = directionRun(name, in: section) ?? desktopRun(name, in: section, config: config) {
+                if let (row, used) = directionRun(name, in: section) ?? desktopRun(name, in: section) {
                     rows.append(row)
                     done.formUnion(used)
                 } else {
-                    rows.append(Row(keys: glyph(section[name]!), label: label(name, config), commands: 1))
+                    rows.append(Row(keys: glyph(section[name]!), label: label(name), commands: 1))
                     done.insert(name)
                 }
             }
@@ -109,9 +109,8 @@ enum CheatsheetLayout {
 
     private static func glyph(_ key: Config.Key) -> String { Config.Key(modifiers: [], key: key.key).display }
 
-    private static func label(_ name: String, _ config: Config) -> String {
-        guard var action = HotkeyBinding.action(forCommand: name) else { return name }
-        if case .edit(let command) = action { action = .edit(command.following(config.followMovedWindow)) }
+    private static func label(_ name: String) -> String {
+        guard let action = HotkeyBinding.action(forCommand: name) else { return name }
         return HotkeyBinding(keyCode: 0, modifiers: 0, action: action, display: "").label
     }
 
@@ -127,7 +126,7 @@ enum CheatsheetLayout {
     }
 
     /// Three or more consecutive desktops of one command whose desktop N is on key N.
-    private static func desktopRun(_ name: String, in section: [String: Config.Key], config: Config) -> (Row, Set<String>)? {
+    private static func desktopRun(_ name: String, in section: [String: Config.Key]) -> (Row, Set<String>)? {
         guard let prefix = desktopPrefixes.first(where: { name.hasPrefix($0) }), let first = Int(name.dropFirst(prefix.count)) else { return nil }
         func onOwnKey(_ n: Int) -> Bool { section["\(prefix)\(n)"]?.key == String(n) }
         guard onOwnKey(first), !onOwnKey(first - 1) else { return nil }
@@ -138,7 +137,6 @@ enum CheatsheetLayout {
         let text: String
         switch prefix {
         case "space-": text = L(.editCommandsSwitchTo(desktops))
-        case "move-to-space-": text = config.followMovedWindow ? L(.editCommandsMoveWindowToAndFollow(desktops)) : L(.editCommandsSendWindowTo(desktops))
         default: text = L(.editCommandsMoveWindowToAndFollow(desktops))
         }
         return (Row(keys: Copy.numberRange(String(first), String(last)), label: text, commands: last - first + 1),

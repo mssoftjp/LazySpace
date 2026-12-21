@@ -79,12 +79,12 @@ final class WindowTransferCommandTests: XCTestCase {
         return value
     }
 
-    func testWindowOnlyIsDefaultAndFollowingMustBeExplicit() throws {
+    func testWindowMovesAlwaysFollow() throws {
         for (text, target) in [("2", SpaceTarget.index(2)), ("next", .next), ("prev", .prev)] {
             let normal = try invocation(["move-to-space", text])
             let follow = try invocation(["move-to-space", text, "--follow"])
             XCTAssertEqual(normal.cmd, "edit.v3")
-            XCTAssertEqual(normal.arg.flatMap(EditCommand.parse), .sendToSpace(target))
+            XCTAssertEqual(normal.arg.flatMap(EditCommand.parse), .moveToSpace(target))
             XCTAssertEqual(follow.arg.flatMap(EditCommand.parse), .moveToSpace(target))
         }
         let target = try invocation(["move-to-space", "2", "--follow", "--window-id", "42", "--expect-space-id", "7", "--expect-pid", "101"])
@@ -103,12 +103,12 @@ final class WindowTransferCommandTests: XCTestCase {
         XCTAssertNil(EditCommand.parse("move-to-space-follow-0"))
     }
 
-    func testDefaultKeysSendAndOptionalFollowingDoesNotAddDuplicateRows() throws {
+    func testDefaultKeysFollowAndOptionalBindingsStayHiddenUntilAssigned() throws {
         let defaults = HotkeyBinding.from(Config())
         for n in 1...9 {
             let key = try XCTUnwrap(Config.defaultKeys["move-to-space-\(n)"])
             let binding = try XCTUnwrap(defaults.first { $0.keyCode == key.keyCode && $0.modifiers == key.carbonModifiers })
-            XCTAssertEqual(binding.command, .sendToSpace(.index(n)))
+            XCTAssertEqual(binding.command, .moveToSpace(.index(n)))
         }
         let custom = try Config.load(toml: """
         [keys]
@@ -178,8 +178,8 @@ final class CLIParseTests: XCTestCase {
         XCTAssertEqual(EditCommand.parse("space-3"), .space(.index(3)))
         XCTAssertEqual(EditCommand.parse("space-next"), .space(.next))
         XCTAssertEqual(EditCommand.parse("space-back"), .space(.back))
-        XCTAssertEqual(EditCommand.parse("move-to-space-2"), .sendToSpace(.index(2)))
-        XCTAssertEqual(EditCommand.parse("move-to-space-prev"), .sendToSpace(.prev))
+        XCTAssertEqual(EditCommand.parse("move-to-space-2"), .moveToSpace(.index(2)))
+        XCTAssertEqual(EditCommand.parse("move-to-space-prev"), .moveToSpace(.prev))
         XCTAssertNil(EditCommand.parse("move-to-space-back"), "sending a window has no back destination")
         XCTAssertNil(EditCommand.parse("space-0"))
         XCTAssertEqual(EditCommand.parse("fullscreen"), .fullscreen)
@@ -201,7 +201,7 @@ final class CLIParseTests: XCTestCase {
         """)
         let main = HotkeyBinding.from(c)
         XCTAssertTrue(main.contains { $0.action == .edit(.space(.index(1))) })
-        XCTAssertTrue(main.contains { $0.action == .edit(.sendToSpace(.next)) })
+        XCTAssertTrue(main.contains { $0.action == .edit(.moveToSpace(.next)) })
         XCTAssertTrue(main.contains { $0.action == .edit(.fullscreen) })
         XCTAssertTrue(Config.commandNames.contains("space-9"))
         XCTAssertFalse(Config.commandNames.contains("space-10"), "setting names go up to 9 (the CLI up to 99)")

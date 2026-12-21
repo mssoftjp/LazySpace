@@ -57,7 +57,7 @@ When you want more, the shortcuts are ready. Many of the defaults are the same a
 | `⌥Z` | Zoom the window to fill the work area, or restore it |
 | `⌥F` | Take the window out of tiling, or put it back |
 | `⌥1` … `⌥9` | Switch to Desktop 1–9 |
-| `⌥⇧1` … `⌥⇧9` | Send the window to Desktop 1–9 and stay here. A setting in Settings › Shortcuts takes you there with it |
+| `⌥⇧1` … `⌥⇧9` | Move the window to Desktop 1–9 and switch to that desktop |
 | `⌥⇥` | Go back to the previous Space |
 
 For numbers that do not change, turn off **Automatically rearrange Spaces based on most recent use** in System Settings › Desktop & Dock.
@@ -67,7 +67,7 @@ Everything the shortcuts do is also a command:
 ```bash
 lazyspace focus left
 lazyspace space 2
-lazyspace move-to-space 3 --follow
+lazyspace move-to-space 3
 lazyspace list-windows      # which windows are tiled here, and why not
 lazyspace status            # what LazySpace is doing, and the latest result
 ```

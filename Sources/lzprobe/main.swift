@@ -182,7 +182,7 @@ case "direct-move":
     DispatchQueue.global(qos: .userInitiated).async {
         let sequence = SwitchSequence.Clock()
         let timeline = SwitchSequence.timeline()
-        // --no-follow: `sendWindow`, as in the product's default `move-to-space` (changes membership only, no switch; nothing without the direct move).
+        // --no-follow: `sendWindow`, for probe comparisons only (changes membership only, no switch; nothing without the direct move).
         let r: Swift.Result<SpaceControl.Result, SpaceControl.Failure>
         var sendNote = ""
         if args["no-follow"] != nil {

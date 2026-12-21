@@ -20,7 +20,7 @@ struct WindowIdentity: Hashable, Codable {
 /// A window whose send was issued with an uncertain result (unconfirmed, another Space, interrupted). Layout writes stop and membership reconciles it.
 /// Reconciled when membership is only the destination (-> awaiting arrival), or only the source, unchanged for 3 s with a still frame (-> normal placement).
 /// While unreadable or flapping, the exclusion stays (time alone never resumes writes; seeing source membership cannot rule out a late move).
-/// Released once the window is confirmed gone (absent from the full window list). Shared by B (default `move-to-space` send) and C (rules).
+/// Released once the window is confirmed gone (absent from the full window list). Shared by internal sends and Space rules.
 struct SendHold: Equatable {
     var identity: WindowIdentity
     var source: UInt64

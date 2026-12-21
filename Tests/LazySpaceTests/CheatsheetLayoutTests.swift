@@ -64,12 +64,8 @@ final class CheatsheetLayoutTests: XCTestCase {
         XCTAssertTrue(alt.rows.contains { $0.keys == "0" && $0.label == L(.editCommandsSwitchTo(Copy.desktop(5))) })
     }
 
-    func testSendingRowsFollowTheMoveSetting() throws {
-        let send = try XCTUnwrap(CheatsheetLayout.sections(Config(), mode: main).first { $0.heading == "⌥⇧" })
-        XCTAssertTrue(send.rows.contains { $0.label == L(.editCommandsSendWindowTo(Copy.desktops(1, 9))) })
-        var follow = Config()
-        follow.followMovedWindow = true
-        let moved = try XCTUnwrap(CheatsheetLayout.sections(follow, mode: main).first { $0.heading == "⌥⇧" })
+    func testDesktopMovesAlwaysFollow() throws {
+        let moved = try XCTUnwrap(CheatsheetLayout.sections(Config(), mode: main).first { $0.heading == "⌥⇧" })
         XCTAssertTrue(moved.rows.contains { $0.label == L(.editCommandsMoveWindowToAndFollow(Copy.desktops(1, 9))) })
     }
 
@@ -87,14 +83,14 @@ final class CheatsheetLayoutTests: XCTestCase {
             guard case .edit(let edit)? = HotkeyBinding.action(forCommand: command) else {
                 return HotkeyBinding(keyCode: 0, modifiers: 0, action: HotkeyBinding.action(forCommand: command)!, display: "").label
             }
-            return HotkeyBinding(keyCode: 0, modifiers: 0, action: .edit(edit.following(config.followMovedWindow)), display: "").label
+            return HotkeyBinding(keyCode: 0, modifiers: 0, action: .edit(edit), display: "").label
         }
         let sections = CheatsheetLayout.sections(config, mode: "demo")
         XCTAssertEqual(sections.map(\.heading), ["", "⌥"])
         XCTAssertEqual(sections[0].rows.map { [$0.keys, $0.label] }, [["⎋", label("mode-main")], ["3", label("space-3")]])
         XCTAssertEqual(sections[1].rows.map { [$0.keys, $0.label] },
                        [["H", label("join-left")], ["1", label("move-to-space-1")], ["2", label("move-to-space-follow-2")]])
-        XCTAssertNotEqual(label("move-to-space-1"), label("move-to-space-follow-2"), "send and move-and-follow stay apart")
+        XCTAssertNotEqual(label("move-to-space-1"), label("move-to-space-follow-2"), "different destinations stay distinct")
     }
 
     /// Fewer than three desktops in a row stay separate rows.

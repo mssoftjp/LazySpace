@@ -432,6 +432,7 @@ public final class SpaceControl {
     private let now: () -> Date
     private let sleep: (TimeInterval) -> Void
     private let cursorPosition: () -> CGPoint
+    private let windowAtPoint: (CGPoint) -> CGWindowID?
     private let warpCursor: (CGPoint) -> Void
     private let postEvent: (CGEvent) -> Void
     private let hotkey: (Int32) -> PrivateSymbols.SymbolicHotKey
@@ -463,6 +464,7 @@ public final class SpaceControl {
          sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
          cursorPosition: @escaping () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero },
          warpCursor: @escaping (CGPoint) -> Void = { CGWarpMouseCursorPosition($0) },
+         windowAtPoint: @escaping (CGPoint) -> CGWindowID? = SpaceControl.windowAtGrabPoint,
          postEvent: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
          hotkey: @escaping (Int32) -> PrivateSymbols.SymbolicHotKey,
          commandConflicts: @escaping (UInt16, CGEventFlags) -> Bool = { _, _ in false },
@@ -478,6 +480,7 @@ public final class SpaceControl {
         self.sleep = sleep
         self.cursorPosition = cursorPosition
         self.warpCursor = warpCursor
+        self.windowAtPoint = windowAtPoint
         self.postEvent = postEvent
         self.hotkey = hotkey
         self.commandConflicts = commandConflicts
@@ -1084,7 +1087,11 @@ public final class SpaceControl {
         case interrupted
     }
 
-    /// Whether the bridged move is available (`move-to-space` without follow is refused without it; dragging switches Spaces, so it is no substitute).
+    // Retained for isolated testing only. Production never enables the overview drag.
+    var missionControl: MissionControlSend?
+    public var canSendManually: Bool { canSendWithoutFollowing || missionControl != nil }
+
+    /// Only a direct move is suitable for unattended routing.
     public var canSendWithoutFollowing: Bool { direct?.move != nil }
 
     /// Why Space control refuses without mouse and keyboard observation: Input Monitoring when that is the cause, else the general reason.
@@ -1095,14 +1102,14 @@ public final class SpaceControl {
     /// Changes only the window's membership, without switching (no follow) or activation. After issuing, waits up to 1 s for membership to become only the target.
     /// Gates are split around issuing: `beforeIssue` right before issuing (may include being on the source Space), `afterIssue` while waiting afterward
     /// (input, cancellation, pause; the source Space is not required). If macOS changes the current Space while waiting, it is not an interruption (the caller observes and reports it, without reverting).
-    public func sendWindow(_ wid: CGWindowID, toSpace target: UInt64, timeline: OperationTimeline? = nil,
+    public func sendWindow(_ wid: CGWindowID, toSpace target: UInt64, manualOwner: pid_t? = nil, timeline: OperationTimeline? = nil,
                            beforeIssue: @escaping () -> Bool = { true }, afterIssue: @escaping () -> Bool = { true }) -> SendOutcome {
         beginTrace(timeline)
         defer { endTrace() }
         let t0 = now()
         // Take the input baseline first (input during the slow reads below also prevents issuing).
         let baseline = inputCount()
-        guard let direct, let move = direct.move else {
+        guard canSendWithoutFollowing || (manualOwner != nil && missionControl != nil) else {
             return .notIssued(.unavailable(L(.spaceControlSendingAWindowWithoutSwitching)))
         }
         guard let active = spaces.activeSpace() else { return .notIssued(.unavailable(L(.spaceControlCouldNotDetermineTheCurrent))) }
@@ -1116,7 +1123,27 @@ public final class SpaceControl {
         let canContinue = { inputQuiet() && afterIssue() }
         // Right before issuing, the cheap gates and the current Space once more.
         guard inputQuiet(), beforeIssue(), spaces.activeSpace() == active else { return .notIssued(.interrupted) }
-        guard move(wid, target) else { return .notIssued(.unavailable(L(.spaceControlTheWindowCouldNotBe))) }
+        let visible = !canSendWithoutFollowing
+        if let move = direct?.move {
+            guard move(wid, target) else { return .notIssued(.unavailable(L(.spaceControlTheWindowCouldNotBe))) }
+        } else if let missionControl, let manualOwner {
+            guard postingAvailable() else { return .notIssued(Self.postingFailure) }
+            let outcome = missionControl.perform(wid, owner: manualOwner, source: active, target: target, spaces: spaces,
+                allowed: { self.postingAvailable() && canContinue() }, postingAvailable: postingAvailable, sleep: sleep, cursor: cursorPosition, warp: warpCursor,
+                post: { type, point in
+                    guard let event = self.mouse(type, at: point) else { return false }
+                    self.post(event)
+                    return true
+                })
+            switch outcome {
+            case .refused:
+                guard postingAvailable() else { return .notIssued(Self.postingFailure) }
+                guard canContinue(), spaces.activeSpace() == active else { return .notIssued(.interrupted) }
+                return .notIssued(.unavailable(L(.spaceControlMissionControlUnavailable)))
+            case .interrupted: return .interrupted
+            case .dropped: break
+            }
+        } else { return .notIssued(.interrupted) }
         trace("moveIssued")
         var membership = spaces.spaces(for: wid)
         let deadline = now().addingTimeInterval(1.0)
@@ -1126,13 +1153,26 @@ public final class SpaceControl {
             membership = spaces.spaces(for: wid)
         }
         // After the last membership read, the cheap gates once more.
-        guard canContinue() else { return .interrupted }
+        guard canContinue(), !visible || spaces.activeSpace() == active else { return .interrupted }
         if membership == [target] {
             trace("arrivalObserved")
             return .confirmed(Result(fromSpace: active, toSpace: target, steps: 0, wallMs: now().timeIntervalSince(t0) * 1000))
         }
         if membership.count == 1, membership[0] != active { return .elsewhere(membership[0]) }
         return .unconfirmed(membership)
+    }
+
+    /// Resolve the actual hit after hovering. A focused window can still be covered by a floating panel.
+    private static func windowAtGrabPoint(_ point: CGPoint) -> CGWindowID? {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit else { return nil }
+        let element = AXElement(raw: hit)
+        element.setMessagingTimeout(0.2)
+        if case .success(let window) = element.copyAttribute(kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() {
+            return AXElement(raw: window as! AXUIElement).windowID()
+        }
+        return element.windowID()
     }
 
     /// Caller checks inside a move.
@@ -1219,6 +1259,8 @@ public final class SpaceControl {
             guard hooks.beforeIssue(), canContinue(), spaces.activeSpace() == active else { return .failure(.interrupted) }
             try requirePosting()
             guard spaces.activeSpace() == active else { return .failure(.interrupted) }
+            guard windowAtPoint(grab) == wid, canContinue(), spaces.activeSpace() == active else { return .failure(.interrupted) }
+            try requirePosting()
             post(mouse(.leftMouseDown, at: grab)); mouseDown = true
             for d in [3.0, 6.0, 3.0, 0.0] {
                 sleep(0.03)

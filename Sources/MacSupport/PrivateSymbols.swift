@@ -43,9 +43,7 @@ public enum PrivateSymbols {
         )
     }()
 
-    /// The bridged operation that moves a window to another Space (the path WhichSpace and yabai use since `SLSMoveWindowsToManagedSpace`
-    /// stopped working in macOS 14.5).
-    /// Usable only when the class and both selectors exist; otherwise nil, and callers fall back to stepping.
+    /// Moves a window to another Space on systems with a working SkyLight bridge.
     /// Asynchronous with no return value; success is confirmed through `SLSCopySpacesForWindows` membership.
     public struct BridgedSpaceMove {
         fileprivate let operationClass: AnyClass
@@ -79,8 +77,15 @@ public enum PrivateSymbols {
         }
     }
 
+    static func allowsBridgedMove(on os: OperatingSystemVersion) -> Bool {
+        // On 27.3 both selectors resolve but membership stays unchanged. Skip the direct request
+        // before stepping with the window held. A late move could race a second attempt.
+        !(os.majorVersion == 27 && os.minorVersion == 3)
+    }
+
     public static let bridgedSpaceMove: BridgedSpaceMove? = {
-        guard skyLight != nil,
+        guard allowsBridgedMove(on: ProcessInfo.processInfo.operatingSystemVersion),
+              skyLight != nil,
               let cls: AnyClass = NSClassFromString("SLSBridgedMoveWindowsToManagedSpaceOperation"),
               let initIMP = BridgedSpaceMove.implementation(cls, BridgedSpaceMove.initSelector, types: BridgedSpaceMove.initTypes),
               let performIMP = BridgedSpaceMove.implementation(cls, BridgedSpaceMove.performSelector, types: BridgedSpaceMove.performTypes) else { return nil }

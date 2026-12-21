@@ -57,7 +57,7 @@ macOS 27以降とApple Siliconが必要です。自分でビルドしたい場�
 | `⌥Z` | ウインドウを作業領域いっぱいに広げる / 戻す |
 | `⌥F` | ウインドウをタイルから外す / 戻す |
 | `⌥1` … `⌥9` | デスクトップ1〜9へ切り替え |
-| `⌥⇧1` … `⌥⇧9` | ウインドウをデスクトップ1〜9へ送る。自分はその場に残る。設定 › ショートカットで、一緒に移るようにもできる |
+| `⌥⇧1` … `⌥⇧9` | ウインドウと一緒にデスクトップ1〜9へ移動する |
 | `⌥⇥` | 直前の操作スペースに戻る |
 
 番号を固定するには、システム設定 › デスクトップとDockの「最新の使用状況に基づいて操作スペースを自動的に並べ替える」をオフにしてください。
@@ -67,7 +67,7 @@ macOS 27以降とApple Siliconが必要です。自分でビルドしたい場�
 ```bash
 lazyspace focus left
 lazyspace space 2
-lazyspace move-to-space 3 --follow
+lazyspace move-to-space 3
 lazyspace list-windows      # which windows are tiled here, and why not
 lazyspace status            # what LazySpace is doing, and the latest result
 ```

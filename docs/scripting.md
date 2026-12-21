@@ -34,7 +34,7 @@ The IDs above are examples. Use values you have just read.
 - Read window IDs and process IDs again after the target app restarts. Restarting LazySpace makes receipt tokens unusable (see below).
 - With an explicit target, LazySpace never falls back to the focused window.
 - `move-to-space` also requires the target window to be in front.
-- `move-to-space` without `--follow` always stays on the current Space. The setting that makes the shortcuts and the menu follow a moved window does not change the command line.
+- `move-to-space N` always switches to the destination with the focused window. The explicit `--follow` form does the same. On macOS 27.3, the move uses the left/right Space shortcuts and cannot cross displays.
 - A change of Space, a pause, or user input interrupts an accepted operation.
 - A request that arrives while another operation is running returns `busy`. It is not merged into keyboard work.
 
@@ -218,8 +218,8 @@ The change was not started, and nothing was changed.
 | `no-focus-history` | `focus back` has no earlier window on this Space. | Nothing to do. |
 | `same-space` | Already on that Space (`space`), or the window is already there (`move-to-space`). Exits 1. | Treat it as done. |
 | `space-not-found` | The destination does not exist: no such desktop on that display, no Space in that direction, no earlier Space for `back`, no such display, or the Space is gone. | Read `list-spaces` again. |
-| `space-unavailable` | LazySpace cannot detect Spaces on this Mac. | Tell the user. |
-| `send-unavailable` | `move-to-space` without `--follow` needs a direct move that this macOS does not offer. | Use `--follow`. |
+| `space-unavailable` | LazySpace cannot detect Spaces or cannot move a window across displays on this Mac. | Check Space access and the destination display. |
+| `send-unavailable` | Reserved for the internal send-only operation. | Manual moves always follow the window. |
 
 ### Other commands
 

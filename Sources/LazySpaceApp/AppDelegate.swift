@@ -392,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Separates the window actions from what follows.
                 menu.addItem(.separator())
             case .space:
-                if let item = spaceMenuItem(bindings: bindings, menuSpaces: menuSpaces, window: menuWindow, follow: config.followMovedWindow) { menu.addItem(item) }
+                if let item = spaceMenuItem(bindings: bindings, menuSpaces: menuSpaces, window: menuWindow) { menu.addItem(item) }
             case .mode:
                 menu.addItem(modeMenuItem(status: s))
             case .update:
@@ -456,6 +456,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateSendItem(_ item: NSMenuItem, box: EditCommandBox, destination: UInt64,
                                 observed: MenuWindowTarget?, canSend: Bool) {
+        if box.otherDisplay && !coordinator.directMoveAvailable {
+            item.isEnabled = false
+            item.toolTip = L(.coordinatorMovingAWindowToA)
+            return
+        }
         let sameWindow = observed != nil && box.menuTarget == observed
         item.isEnabled = canSend && sameWindow && destination != observed?.spaceID
         if observed == nil {
@@ -496,8 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return editItem
     }
 
-    /// `follow` (`follow-moved-window` as the menu opens) decides each row's command once; an open menu keeps it, like its shortcuts.
-    private func spaceMenuItem(bindings: [HotkeyBinding], menuSpaces: (entries: [SpaceMenuEntry], numbersCanChange: Bool), window: MenuWindowTarget?, follow: Bool) -> NSMenuItem? {
+    private func spaceMenuItem(bindings: [HotkeyBinding], menuSpaces: (entries: [SpaceMenuEntry], numbersCanChange: Bool), window: MenuWindowTarget?) -> NSMenuItem? {
         let spaces = menuSpaces.entries.filter { $0.index != nil }
         guard spaces.count > 1 else { return nil }
         let title = StatusMenuCopy.moveWindowToSpaceTitle
@@ -507,13 +511,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (offset, sp) in spaces.enumerated() {
             guard let index = sp.index else { continue }
             if let header = SpaceOverviewMenu.header(before: offset, in: spaces) { spaceMenu.addItem(header) }
-            let command = EditCommand.sendToSpace(.id(sp.id)).following(follow)
+            let command = EditCommand.moveToSpace(.id(sp.id))
             let item = SpaceOverviewMenu.item(sp, action: #selector(editAction(_:)), target: self)
             if !sp.otherDisplay {
-                let shortcut = EditCommand.sendToSpace(.index(index)).following(follow)
+                let shortcut = EditCommand.moveToSpace(.index(index))
                 HotkeyBinding.applyMenuShortcut(bindings.first { $0.command == shortcut }, to: item)
             }
-            let box = EditCommandBox(command, menuTarget: window)
+            let box = EditCommandBox(command, menuTarget: window, otherDisplay: sp.otherDisplay)
             item.representedObject = box
             updateSendItem(item, box: box, destination: sp.id, observed: window, canSend: coordinator.canSendFromMenu)
             spaceMenu.addItem(item)
@@ -546,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let box = sender.representedObject as? EditCommandBox else { return }
         // macOS 27 reports the press on the item (`rightMouseDown`), not the release, as the current event.
         if let type = NSApp.currentEvent?.type, type == .rightMouseDown || type == .rightMouseUp, case .space(let destination) = box.command {
-            let command = EditCommand.sendToSpace(destination).following(coordinator.config.followMovedWindow)
+            let command = EditCommand.moveToSpace(destination)
             guard let target = box.menuTarget else {
                 let why = L(.appDelegateCouldNotFindTheFocused)
                 coordinator.noteRefusal(L(.appDelegateCommandRefused(command.label, why)))
@@ -841,5 +845,10 @@ enum CLIHelp {
 final class EditCommandBox: NSObject {
     let command: EditCommand
     var menuTarget: MenuWindowTarget?
-    init(_ c: EditCommand, menuTarget: MenuWindowTarget? = nil) { command = c; self.menuTarget = menuTarget }
+    let otherDisplay: Bool
+    init(_ c: EditCommand, menuTarget: MenuWindowTarget? = nil, otherDisplay: Bool = false) {
+        command = c
+        self.menuTarget = menuTarget
+        self.otherDisplay = otherDisplay
+    }
 }

@@ -103,10 +103,13 @@ private final class SpaceHarness {
     /// The pass-through tap, ready by default (every hotkey post goes through it).
     lazy var tap = StubPassThroughTap(now: { self.time })
     let cursor = CGPoint(x: 900, y: 600)
+    var pointer: CGPoint?
+    var windowAtGrab: CGWindowID? = 10
     lazy var control = SpaceControl(spaces: spaces, inputCount: { self.inputs }, inputAvailable: { self.inputAvailable }, inputMonitoringOff: { self.inputMonitoringOff }, postingAvailable: { self.postingAvailable }, now: { self.time },
-        sleep: { self.time.addTimeInterval($0); self.onSleep?($0) }, cursorPosition: { self.cursor },
-        warpCursor: { self.warps.append($0) }, postEvent: { event in
+        sleep: { self.time.addTimeInterval($0); self.onSleep?($0) }, cursorPosition: { self.pointer ?? self.cursor },
+        warpCursor: { self.warps.append($0) }, windowAtPoint: { _ in self.windowAtGrab }, postEvent: { event in
             self.events.append(event)
+            if self.pointer != nil { self.pointer = event.location }
             if event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged {
                 self.posted.append((event.type.rawValue, event.getIntegerValueField(.keyboardEventKeycode), event.flags.rawValue))
             }
@@ -459,6 +462,18 @@ final class SpaceControlTests: XCTestCase {
         h.control.direct = path
         XCTAssertEqual(try h.move(to: 2).get().toSpace, 2)
         XCTAssertTrue(h.events.isEmpty)
+    }
+
+    func testSwitchOnlyDirectPathDragsWithoutIssuingAMove() throws {
+        let h = SpaceHarness(); let d = DirectStub()
+        h.control.direct = d.path(h)
+        h.control.direct?.move = nil
+        XCTAssertFalse(h.control.canSendWithoutFollowing)
+        XCTAssertEqual(try h.move(to: 2).get().steps, 1)
+        XCTAssertTrue(d.moves.isEmpty)
+        XCTAssertEqual(h.spaces.membership, [2])
+        XCTAssertEqual(h.events.filter { $0.type == .leftMouseDown }.count, 1)
+        XCTAssertEqual(h.events.filter { $0.type == .leftMouseUp }.count, 1)
     }
 
     func testDirectPathFallsBackToSteppingWhenNothingWasSent() throws {
@@ -1225,6 +1240,18 @@ final class SpaceControlTests: XCTestCase {
         let h = SpaceHarness()
         h.control.direct = SpaceControl.DirectPath(move: nil, raise: { _, _, _ in .refused }, reactivate: { _, _, _, _ in })
         XCTAssertEqual(try h.switchSpace(3, [3: [app(501)]], hop: true).get().steps, 2)
+    }
+
+    func testDragChecksTheWindowUnderThePointerAfterWarping() {
+        for coveredBy: CGWindowID? in [42, nil] {
+            let h = SpaceHarness()
+            h.onPost = { event in
+                if event.type == .mouseMoved { h.windowAtGrab = coveredBy }
+            }
+            XCTAssertEqual(h.move(to: 2), .failure(.interrupted))
+            XCTAssertFalse(h.events.contains { $0.type == .leftMouseDown || $0.type == .keyDown })
+            XCTAssertEqual(h.warps.last, h.cursor)
+        }
     }
 
     /// Only moving windows depends on the bridged move. Without it, moves drag and switching paths remain.
@@ -3182,6 +3209,92 @@ extension SpaceControlTests {
 // MARK: - Sending (without switching)
 
 extension SpaceControlTests {
+    private func manualSendHarness() -> SpaceHarness {
+        let h = SpaceHarness()
+        h.pointer = h.cursor
+        var open = false
+        h.control.missionControl = MissionControlSend(
+            screen: { CGRect(x: 0, y: 0, width: 1440, height: 900) },
+            buttonsUp: { true }, isOpen: { open }, toggle: { open.toggle(); return true },
+            owns: { $0 == 10 && $1 == 700 },
+            read: { _, _, _, _ in
+                .init(window: CGRect(x: 100, y: 300, width: 500, height: 300),
+                      desktop: CGRect(x: 900, y: 70, width: 190, height: 129))
+            })
+        return h
+    }
+
+    func testManualSendRejectsCoveredGrabPoint() {
+        let window = CGRect(x: 50, y: 300, width: 500, height: 300)
+        XCTAssertTrue(MissionControlSend.uniqueGrab(window, in: [window]))
+        XCTAssertFalse(MissionControlSend.uniqueGrab(window, in: [window, window.offsetBy(dx: 80, dy: 0)]))
+    }
+
+    func testManualSendStaysOnSourceAndNeverEnablesBackgroundDrags() {
+        let h = manualSendHarness()
+        XCTAssertFalse(h.control.canSendWithoutFollowing)
+        guard case .notIssued = h.control.sendWindow(10, toSpace: 3) else { return XCTFail() }
+        XCTAssertTrue(h.events.isEmpty)
+        h.onPost = { if $0.type == .leftMouseUp { h.spaces.membership = [3] } }
+        guard case .confirmed = h.control.sendWindow(10, toSpace: 3, manualOwner: 700) else { return XCTFail() }
+        XCTAssertEqual(h.spaces.active, 1)
+        XCTAssertEqual(h.events.filter { $0.type == .leftMouseUp }.count, 1)
+        XCTAssertTrue(h.posted.isEmpty)
+        XCTAssertEqual(h.warps.last, h.cursor)
+        XCTAssertEqual(h.control.missionControl?.isOpen(), false)
+    }
+
+    func testManualSendRefusesUnsafeStarts() {
+        for mode in ["posting", "owner", "open", "display", "missing", "input", "held", "pointer"] {
+            let h = manualSendHarness()
+            switch mode {
+            case "posting": h.postingAvailable = false
+            case "held": h.control.missionControl?.buttonsUp = { false }
+            case "pointer": h.onSleep = { _ in h.pointer = .zero }
+            case "owner": h.control.missionControl?.owns = { _, _ in false }
+            case "open": h.control.missionControl?.isOpen = { true }
+            case "display": h.spaces.secondDisplay = [11]
+            case "missing": h.control.missionControl?.read = { _, _, _, _ in nil }
+            default: h.inputAvailable = false
+            }
+            guard case .notIssued = h.control.sendWindow(10, toSpace: 3, manualOwner: 700) else { return XCTFail(mode) }
+            XCTAssertFalse(h.events.contains { $0.type == .leftMouseDown }, mode)
+        }
+    }
+
+    func testManualSendRechecksDropAndReleasesOnInterruption() {
+        for mode in ["input", "permission", "shift", "order", "cancel"] {
+            let h = manualSendHarness()
+            let read = h.control.missionControl!.read
+            h.onPost = { event in
+                guard event.type == .leftMouseDragged, event.location.y < 110 else { return }
+                switch mode {
+                case "input": h.inputs += 1
+                case "permission": h.postingAvailable = false
+                case "shift": break
+                case "order": h.spaces.order = [1, 3, 2]
+                default: h.allowed = false
+                }
+            }
+            var shifted = false
+            h.control.missionControl?.read = { a, b, c, d in
+                var result = read(a, b, c, d)
+                if mode == "shift", h.events.last?.type == .leftMouseDragged, h.events.last!.location.y < 110 {
+                    shifted = true
+                    result?.desktop.origin.x -= 97
+                }
+                return result
+            }
+            let result = h.control.sendWindow(10, toSpace: 3, manualOwner: 700, afterIssue: { h.allowed })
+            XCTAssertEqual(result, .interrupted, mode)
+            XCTAssertEqual(h.events.filter { $0.type == .leftMouseUp }.count, 1, mode)
+            XCTAssertEqual(h.events.last?.location, CGPoint(x: 350, y: 450), mode)
+            XCTAssertEqual(h.spaces.membership, [1])
+            if mode == "shift" { XCTAssertTrue(shifted) }
+            if mode == "input" { XCTAssertTrue(h.warps.isEmpty) }
+        }
+    }
+
     /// `sendWindow`: changes membership only, without switching, activation, or keys. Five outcomes.
     func testSendWindowOutcomes() {
         // Without the direct move, nothing is issued (dragging switches Spaces, so it is no substitute).

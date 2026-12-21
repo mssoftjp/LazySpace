@@ -123,15 +123,9 @@ public enum ShortcutSection: String, CaseIterable, Equatable {
         }
     }
 
-    public var detail: String { detail(follow: false) }
-
-    /// `follow`: `follow-moved-window`, which decides what the `move-to-space-*` rows do.
-    public func detail(follow: Bool) -> String {
+    public var detail: String {
         switch self {
-        case .spaces:
-            return follow
-                ? L(.keyLayoutMovesTheWindowAndSwitches)
-                : L(.keyLayoutSendsTheWindowAndStays)
+        case .spaces: return L(.keyLayoutMovesTheWindowAndSwitches)
         case .adjacentAssigned: return L(.keyLayoutStillActiveMacOSHasThe)
         case .window, .actions, .stepwise: return ""
         }
@@ -163,7 +157,7 @@ public enum ShortcutList {
     }
 
     /// The five direction rows, then commands matching the search under section headings. The order is decided here, not by `Config.commandNames`.
-    public static func rows(commands: [(name: String, label: String)], saved: [String: Config.Key], draft: [String: Config.Key], search: String, follow: Bool = false) -> [ShortcutRow] {
+    public static func rows(commands: [(name: String, label: String)], saved: [String: Config.Key], draft: [String: Config.Key], search: String) -> [ShortcutRow] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         func hits(_ text: String) -> Bool { query.isEmpty || text.lowercased().contains(query) }
         func keyHits(_ name: String) -> Bool {
@@ -188,7 +182,7 @@ public enum ShortcutList {
         for section in [ShortcutSection.window, .actions, .spaces, .stepwise, .adjacentAssigned] {
             let members = ordered(listed, in: section).filter { shows($0.name, saved: saved, draft: draft) && (hits($0.label) || hits($0.name) || keyHits($0.name)) }
             guard !members.isEmpty else { continue }
-            rows.append(.heading(ShortcutHeading(section: section, title: section.title, detail: section.detail(follow: follow))))
+            rows.append(.heading(ShortcutHeading(section: section, title: section.title, detail: section.detail)))
             rows.append(contentsOf: members.map { .command(name: $0.name, label: $0.label) })
         }
         return rows

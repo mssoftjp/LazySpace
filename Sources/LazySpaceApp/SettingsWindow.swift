@@ -35,10 +35,6 @@ enum SettingsCopy {
         L(.settingsWindowExternalChangeMessage)
     }
     static var configBannerMessage: String { L(.settingsWindowConfigBannerMessage) }
-    /// `follow-moved-window`. Also quoted by the refusal that suggests turning it on.
-    static var followMovedWindowTitle: String {
-        L(.settingsWindowFollowMovedWindowTitle)
-    }
     static var configNotesMessage: String { L(.settingsWindowConfigNotesMessage) }
     static var showDetailsTitle: String { L(.settingsWindowShowDetailsTitle) }
     static var tryAgainTitle: String { L(.settingsWindowTryAgainTitle) }
@@ -55,10 +51,9 @@ enum SettingsCopy {
         return name(app)
     }
 
-    /// `follow`: `follow-moved-window` of the configuration being shown, so `move-to-space-*` read as what they do.
-    static func commandLabel(_ name: String, follow: Bool = false) -> String {
+    static func commandLabel(_ name: String) -> String {
         guard let action = HotkeyBinding.action(forCommand: name) else { return name }
-        if case .edit(let command) = action { return command.following(follow).label }
+        if case .edit(let command) = action { return command.label }
         return HotkeyBinding(keyCode: 0, modifiers: 0, action: action, display: "").label
     }
 }
@@ -140,7 +135,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
     }
     private let shortcutGuideBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let followMovedWindowBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let borderBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let borderWidthField = NSTextField()
     private let borderColorWell = NSColorWell()
@@ -992,8 +986,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func buildKeys() -> NSView {
         shortcutGuideBox.title = L(.settingsWindowShowShortcutsWhenHoldingModifier)
         shortcutGuideBox.target = self; shortcutGuideBox.action = #selector(controlChanged)
-        followMovedWindowBox.title = SettingsCopy.followMovedWindowTitle
-        followMovedWindowBox.target = self; followMovedWindowBox.action = #selector(controlChanged)
         removeColumns(keysTable)
         keysTable.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         column(keysTable, "label", SettingsCopy.keyColumns[0], width: 404, minWidth: 240)
@@ -1104,11 +1096,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         messageDetailsButton.setContentHuggingPriority(.required, for: .horizontal)
         messageDetailsButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         shortcutActionRow = actions
-        // It decides what the Spaces rows below do, so it sits above the list.
-        let follow = SettingsForm.checkboxColumn(followMovedWindowBox, explanation: nil, columnWidth: SettingsForm.width)
         return SettingsPaneLayout.sections([
             topRow,
-            follow,
             shortcutInstruction,
             table,
             actions,
@@ -1374,7 +1363,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         renderAccess()
         languagePopup.selectItem(at: max(0, languagePopup.indexOfItem(withRepresentedObject: SettingsRules.languageID(c.language))))
         shortcutGuideBox.state = c.showShortcutGuide ? .on : .off
-        followMovedWindowBox.state = c.followMovedWindow ? .on : .off
         borderBox.state = c.focusBorder.enabled ? .on : .off
         notificationBox.state = c.notifications.needsAttention ? .on : .off
         renderNotifications()
@@ -1405,10 +1393,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func renderShortcuts() {
         let names = Config.commandNames.filter { !$0.hasPrefix("mode-") }
-        let follow = draft.followMovedWindow
         let commands = names.compactMap { name -> (name: String, label: String)? in
             guard HotkeyBinding.action(forCommand: name) != nil else { return nil }
-            return (name, SettingsCopy.commandLabel(name, follow: follow))
+            return (name, SettingsCopy.commandLabel(name))
         }
         let previousIndex = keysTable.selectedRow
         let token: ShortcutSelection? = {
@@ -1419,7 +1406,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         reconcileMissingShortcut = false
         let origin = keysScroll?.contentView.bounds.origin
         shortcutSelection = token
-        keyRows = ShortcutList.rows(commands: commands, saved: saved.keys, draft: draft.keys, search: keySearch.stringValue, follow: follow)
+        keyRows = ShortcutList.rows(commands: commands, saved: saved.keys, draft: draft.keys, search: keySearch.stringValue)
         if let target = recordingTarget, !recordingTargetIsVisible(target) { endRecording(.cancelShow) }
         restoringSelection = true
         keysTable.reloadData()
@@ -1633,7 +1620,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             changed = true
         }
         if next.showShortcutGuide != (shortcutGuideBox.state == .on) { next.showShortcutGuide = shortcutGuideBox.state == .on; changed = true }
-        if next.followMovedWindow != (followMovedWindowBox.state == .on) { next.followMovedWindow = followMovedWindowBox.state == .on; changed = true }
         if next.focusBorder.enabled != (borderBox.state == .on) { next.focusBorder.enabled = borderBox.state == .on; changed = true }
         if next.notifications.needsAttention != (notificationBox.state == .on) { next.notifications.needsAttention = notificationBox.state == .on; changed = true }
         guard changed else { return }
@@ -2508,7 +2494,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         for row in keyRows {
             if case .command(let command, let label) = row, command == name { return label }
         }
-        return SettingsCopy.commandLabel(name, follow: draft.followMovedWindow)
+        return SettingsCopy.commandLabel(name)
     }
 
     private func setShortcutMessage(_ text: String, warning: Bool, sticky: Bool = false) {
@@ -2845,6 +2831,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         for number in numbers { desktops.addItem(choice(Copy.desktop(number), .space, space: number)) }
         let open = NSMenuItem(title: L(.settingsWindowRuleActionOpenOnDesktop), action: nil, keyEquivalent: "")
         open.submenu = desktops
+        if !coordinator.directMoveAvailable {
+            open.isEnabled = false
+            open.toolTip = L(.coordinatorSendingAWindowWithoutSwitching)
+        }
         open.state = rule.action == .space ? .on : .off
         menu.addItem(open)
     }
