@@ -121,13 +121,14 @@ public final class SpaceControl {
 
     /// Why nothing was sent (moving on to another path is fine).
     public enum HotkeyNotIssued: Error, Equatable {
-        case unread, disabled, unusable, conflict, suppressed, noTap
+        case unread, disabled, unusable, conflict, suppressed, noTap, postingUnavailable
         /// The kind's eligibility failed (Desktop conditions, left/right adjacency, a changed settings fingerprint, and so on).
         case ineligible(String)
     }
 
     /// Why the operation stops (sent or not, no other path starts).
     public enum HotkeyStopped: Equatable {
+        case postingUnavailable
         /// Input, authorization, the source Space, or the tap failed.
         case interrupted
         case unexpectedSpace(UInt64)
@@ -426,6 +427,8 @@ public final class SpaceControl {
     private let inputAvailable: () -> Bool
     /// Accessibility granted and listening refused: switched off in Input Monitoring. Read only when refusing, because the read is slow.
     private let inputMonitoringOff: () -> Bool
+    private let postingAvailable: () -> Bool
+    private static var postingFailure: Failure { .unavailable(L(.spaceControlPostingUnavailable(AccessPane.name()))) }
     private let now: () -> Date
     private let sleep: (TimeInterval) -> Void
     private let cursorPosition: () -> CGPoint
@@ -445,6 +448,7 @@ public final class SpaceControl {
         _ = FrontmostApplication.shared
         self.init(spaces: spaces, inputCount: { input.count }, inputAvailable: { input.mode == .mouseAndKeyboard },
                   inputMonitoringOff: { AXIsProcessTrusted() && !CGPreflightListenEventAccess() },
+                  postingAvailable: { CGPreflightPostEventAccess() },
                   hotkey: { PrivateSymbols.symbolicHotKey($0) },
                   commandConflicts: { code, flags in input.matchesCommand(keyCode: Int64(code), flags: flags) },
                   passThroughTap: SystemPassThroughTap())
@@ -454,6 +458,7 @@ public final class SpaceControl {
     init(spaces: SpaceObserving, inputCount: @escaping () -> UInt64,
          inputAvailable: @escaping () -> Bool = { true },
          inputMonitoringOff: @escaping () -> Bool = { false },
+         postingAvailable: @escaping () -> Bool = { true },
          now: @escaping () -> Date = Date.init,
          sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
          cursorPosition: @escaping () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero },
@@ -468,6 +473,7 @@ public final class SpaceControl {
         self.inputCount = inputCount
         self.inputAvailable = inputAvailable
         self.inputMonitoringOff = inputMonitoringOff
+        self.postingAvailable = postingAvailable
         self.now = now
         self.sleep = sleep
         self.cursorPosition = cursorPosition
@@ -803,6 +809,7 @@ public final class SpaceControl {
         case .failure(let reason): return .notIssued(reason)
         case .success(let value): chord = value
         }
+        guard postingAvailable() else { return .notIssued(.postingUnavailable) }
         let tap: PassThroughTap
         switch readyTap(source: step.source, gates: gates) {
         case .ready(let value): tap = value
@@ -820,6 +827,7 @@ public final class SpaceControl {
         let readyToSend: () -> Bool = { [spaces] in
             // The heavy read (the kind's validation) first. Keep the result and check stop conditions (tap, damage, authorization, source Space) before classifying.
             let current = binding.validate()
+            guard self.postingAvailable() else { blocked = .stopped(.postingUnavailable); return false }
             guard tap.isEnabled, !filter.isCompromised(attempt), gates.canContinue(), spaces.activeSpace() == step.source else {
                 blocked = .stopped(.interrupted); return false
             }
@@ -886,6 +894,7 @@ public final class SpaceControl {
     /// Failure when the Desktop N shortcut stopped. Timeout and damage are "sent but unconfirmed".
     private static func desktopFailure(_ reason: HotkeyStopped) -> Failure {
         switch reason {
+        case .postingUnavailable: return postingFailure
         case .interrupted, .unexpectedSpace, .activeUnreadable: return .interrupted
         case .unconfirmed, .compromised: return .hotkeyUnconfirmed
         }
@@ -894,6 +903,7 @@ public final class SpaceControl {
     /// Failure when stepping (left/right) stopped. A timeout is a timeout as before (suggesting a check of the Mission Control settings).
     private static func steppingFailure(_ reason: HotkeyStopped) -> Failure {
         switch reason {
+        case .postingUnavailable: return postingFailure
         case .interrupted, .unexpectedSpace: return .interrupted
         case .unconfirmed, .compromised: return .timedOut(L(.spaceControlCouldNotConfirmTheSpaceSwitch))
         case .activeUnreadable: return .unavailable(L(.spaceControlCouldNotConfirmTheSpace))
@@ -904,6 +914,7 @@ public final class SpaceControl {
     /// and the tap (ready and enabled). After waiting for the tap (up to 1 s), it rereads to confirm the same setting is usable.
     /// Shortcut setting problems return `unavailable` with the setting name as before (nothing sent yet); suppression, outside conditions, and the tap return `steppingUnavailable`.
     private func prepareArrow(right: Bool, policy: ArrowPolicy?, source: UInt64, gates: Gates) -> Swift.Result<ArrowHotkey, Failure> {
+        guard postingAvailable() else { return .failure(Self.postingFailure) }
         let fingerprint: ArrowHotkey
         switch readArrow(right: right).read {
         case .unread: return .failure(refused(.unread, right: right))
@@ -965,6 +976,7 @@ public final class SpaceControl {
     private func steppingFailure(_ reason: HotkeyNotIssued, right: Bool) -> Failure {
         switch reason {
         case .suppressed: return .steppingUnavailable(.suppressed(right: right))
+        case .postingUnavailable: return Self.postingFailure
         case .noTap: return .steppingUnavailable(.noTap)
         case .ineligible("order"): return .routeChanged
         case .ineligible: return .steppingUnavailable(.configuration(changedText(right: right, sent: true)))
@@ -1182,14 +1194,18 @@ public final class SpaceControl {
         case .failure(let failure): return .failure(failure)
         case .success(let value): fingerprint = value
         }
+        func requirePosting() throws {
+            guard postingAvailable() else { throw Self.postingFailure }
+            try requireContinuation(canContinue)
+        }
         var mouseDown = false
         defer {
             // After an interruption, release only the button where the user moved it; do not push the cursor back.
             if mouseDown { post(mouse(.leftMouseUp, at: cursorPosition())) }
-            if canContinue() { warpCursor(originalCursor) }
+            if postingAvailable(), canContinue() { warpCursor(originalCursor) }
         }
         do {
-            try requireContinuation(canContinue)
+            try requirePosting()
             warpCursor(grab)
             post(mouse(.mouseMoved, at: grab))
             sleep(0.05)
@@ -1201,16 +1217,18 @@ public final class SpaceControl {
             try requireContinuation(canContinue)
             guard spaces.activeSpace() == active else { return .failure(.interrupted) }
             guard hooks.beforeIssue(), canContinue(), spaces.activeSpace() == active else { return .failure(.interrupted) }
+            try requirePosting()
+            guard spaces.activeSpace() == active else { return .failure(.interrupted) }
             post(mouse(.leftMouseDown, at: grab)); mouseDown = true
             for d in [3.0, 6.0, 3.0, 0.0] {
                 sleep(0.03)
-                try requireContinuation(canContinue)
+                try requirePosting()
                 post(mouse(.leftMouseDragged, at: CGPoint(x: grab.x + d, y: grab.y + d)))
             }
             sleep(0.1)
             // Each step is `sendHotkey`. Pass-through while dragging is not recorded (just stop and release). On every exit, defer releases the mouse before the place is noted.
             switch stepAlong(from: active, to: target, fingerprint: fingerprint, policy: arrows, record: false, replan: false, gates: gates, afterEachStep: {
-                try requireContinuation(canContinue)
+                try requirePosting()
                 post(mouse(.leftMouseDragged, at: grab))
                 sleep(0.15)
             }) {
@@ -1218,11 +1236,11 @@ public final class SpaceControl {
             case .success: break
             }
             sleep(0.2)
-            try requireContinuation(canContinue)
+            try requirePosting()
             guard spaces.activeSpace() == target else { return .failure(.interrupted) }
             post(mouse(.leftMouseDragged, at: grab))
             sleep(0.05)
-            try requireContinuation(canContinue)
+            try requirePosting()
             post(mouse(.leftMouseUp, at: grab)); mouseDown = false
 
             let deadline = now().addingTimeInterval(1.5)
@@ -1727,6 +1745,7 @@ public final class SpaceControl {
     /// Failure when follow's shortcut stopped. A timeout uses the "sent but unconfirmed" text (the place note says the window is on the target).
     private static func followFailure(_ reason: HotkeyStopped) -> Failure {
         switch reason {
+        case .postingUnavailable: return postingFailure
         case .interrupted, .unexpectedSpace: return .interrupted
         case .unconfirmed, .compromised: return .hotkeyUnconfirmed
         case .activeUnreadable: return .activeSpaceUnreadable

@@ -72,6 +72,7 @@ private final class SpaceHarness {
     var time = Date(timeIntervalSince1970: 0)
     var inputs: UInt64 = 0
     var inputAvailable = true
+    var postingAvailable = true
     var inputMonitoringOff = false
     var allowed = true
     var events: [CGEvent] = []
@@ -102,7 +103,7 @@ private final class SpaceHarness {
     /// The pass-through tap, ready by default (every hotkey post goes through it).
     lazy var tap = StubPassThroughTap(now: { self.time })
     let cursor = CGPoint(x: 900, y: 600)
-    lazy var control = SpaceControl(spaces: spaces, inputCount: { self.inputs }, inputAvailable: { self.inputAvailable }, inputMonitoringOff: { self.inputMonitoringOff }, now: { self.time },
+    lazy var control = SpaceControl(spaces: spaces, inputCount: { self.inputs }, inputAvailable: { self.inputAvailable }, inputMonitoringOff: { self.inputMonitoringOff }, postingAvailable: { self.postingAvailable }, now: { self.time },
         sleep: { self.time.addTimeInterval($0); self.onSleep?($0) }, cursorPosition: { self.cursor },
         warpCursor: { self.warps.append($0) }, postEvent: { event in
             self.events.append(event)
@@ -124,7 +125,7 @@ private final class SpaceHarness {
     static let ownPID: pid_t = 600
     /// A control with the same replacements but a different observer.
     func control(with observer: SpaceObserving) -> SpaceControl {
-        SpaceControl(spaces: observer, inputCount: { self.inputs }, inputAvailable: { self.inputAvailable }, inputMonitoringOff: { self.inputMonitoringOff }, now: { self.time },
+        SpaceControl(spaces: observer, inputCount: { self.inputs }, inputAvailable: { self.inputAvailable }, inputMonitoringOff: { self.inputMonitoringOff }, postingAvailable: { self.postingAvailable }, now: { self.time },
                      sleep: { self.time.addTimeInterval($0); self.onSleep?($0) }, cursorPosition: { self.cursor },
                      warpCursor: { self.warps.append($0) }, postEvent: { self.events.append($0) },
                      hotkey: { id in self.hotkeyReads.append(id); return self.hotkey(id) }, commandConflicts: { _, _ in false }, frontmostPID: { self.frontmost },
@@ -2502,6 +2503,41 @@ final class SpaceControlTests: XCTestCase {
         guard case .failure(.unavailable(let moved)) = h.move() else { return XCTFail() }
         XCTAssertEqual(moved, named)
         XCTAssertTrue(h.events.isEmpty)
+    }
+
+    func testPostingAccessIsIndependentOfListeningAndRechecked() throws {
+        let h = SpaceHarness()
+        h.postingAvailable = false
+        guard case .failure(.unavailable(let reason)) = h.control.switchTo(spaceID: 2) else { return XCTFail() }
+        XCTAssertTrue(reason.contains("send"))
+        XCTAssertEqual(h.move(), .failure(.unavailable(reason)))
+        XCTAssertTrue(h.events.isEmpty)
+        XCTAssertTrue(h.warps.isEmpty)
+        h.postingAvailable = true
+        _ = try h.control.switchTo(spaceID: 2).get()
+    }
+
+    func testPostingLossAfterMainKeyStillChecksArrival() throws {
+        let h = SpaceHarness()
+        h.onPost = { event in
+            if event.getIntegerValueField(.keyboardEventKeycode) == h.rightKey { h.postingAvailable = false }
+        }
+        _ = try h.control.switchTo(spaceID: 2).get()
+        XCTAssertFalse(h.postingAvailable)
+    }
+
+    func testPostingLossReleasesOnlyHeldInputs() {
+        for duringKey in [false, true] {
+            let h = SpaceHarness()
+            h.onPost = { event in
+                if duringKey ? event.flags.contains(.maskControl) : event.type == .leftMouseDown { h.postingAvailable = false }
+            }
+            guard case .failure = h.move() else { return XCTFail() }
+            XCTAssertEqual(h.events.last?.type, .leftMouseUp)
+            XCTAssertEqual(h.warps.count, 1)
+            XCTAssertEqual(h.posted.map { $0.1 }, duringKey ? [59, 59] : [])
+            if !duringKey { XCTAssertFalse(h.events.contains { $0.type == .leftMouseDragged }) }
+        }
     }
 
     func testMonitoringLossDuringDragReleasesMouse() {

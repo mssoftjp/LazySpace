@@ -1247,6 +1247,66 @@
         }
       }
     },
+    "spaceControl.postingUnavailable" : {
+      "comment" : "Arguments: 1 = the macOS window control pane name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace kann keine Tastatur- oder Mausereignisse senden. Prüfe den Zugriff unter „%@“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace cannot send keyboard or mouse events. Check access in %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace no puede enviar eventos del teclado o del ratón. Comprueba el acceso en “%@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace ne peut pas envoyer d’événements de clavier ou de souris. Vérifiez les autorisations dans « %@ »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpaceからキーやマウスの操作を送信できません。「%@」で許可を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace가 키보드 또는 마우스 이벤트를 보낼 수 없습니다. ‘%@’에서 권한을 확인하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O LazySpace não pode enviar eventos de teclado ou mouse. Confira o acesso em “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace无法发送键盘或鼠标事件。请在“%@”中检查权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LazySpace無法傳送鍵盤或滑鼠事件。請在「%@」中檢查權限。"
+          }
+        }
+      }
+    },
     "spaceControl.sendingAWindowWithoutSwitching" : {
       "extractionState" : "manual",
       "localizations" : {
