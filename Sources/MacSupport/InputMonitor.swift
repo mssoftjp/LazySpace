@@ -100,7 +100,10 @@ public final class InputMonitor {
         }
     }
 
-    public init() {}
+    private let access: WindowAccess?
+    private var acceptsInput: Bool { access?.acceptsInput ?? true }
+
+    public init(access: WindowAccess? = nil) { self.access = access }
 
     public var count: UInt64 { lock.lock(); defer { lock.unlock() }; return _count }
     /// `count` plus presses of LazySpace's own shortcuts: any key, click, drag, or scroll, and any unobserved gap, advances it.
@@ -134,6 +137,7 @@ public final class InputMonitor {
     }
 
     func record(_ type: CGEventType, event: CGEvent) {
+        guard acceptsInput else { return }
         // Input this app synthesized (Space switches and moves) is not user input.
         if SpaceControl.isSynthetic(event.getIntegerValueField(.eventSourceUserData)) { return }
         if type == .flagsChanged {
@@ -141,7 +145,13 @@ public final class InputMonitor {
             let callback = _onFlags
             let count = _count &+ _commandKeyDowns
             lock.unlock()
-            if let callback { DispatchQueue.main.async { callback(event.flags, count) } }
+            if let callback {
+                let flags = event.flags
+                DispatchQueue.main.async { [weak self] in
+                    guard self?.acceptsInput == true else { return }
+                    callback(flags, count)
+                }
+            }
             return
         }
         lock.lock()
@@ -167,13 +177,14 @@ public final class InputMonitor {
         default: break
         }
         lock.unlock()
-        released?()
+        if let released, acceptsInput { released() }
     }
 
     /// Starts. If a tap including key input cannot be created, retries with the mouse only. Keys count as observed only once macOS
     /// reports them in the tap's effective mask (`keysDelivered`); until then, and when it does not, the mode is `mouseOnly`.
     public func start() -> Mode {
         lifecycle.lock(); defer { lifecycle.unlock() }
+        guard acceptsInput else { return .unavailable }
         if currentTap() != nil { return mode }
         let fullMask: CGEventMask = mask([.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .keyDown, .flagsChanged, .scrollWheel])
         let mouse: CGEventMask = mask([.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel])
@@ -195,7 +206,7 @@ public final class InputMonitor {
             let rl = CFRunLoopGetCurrent()
             if let self { self.lock.lock(); self.runLoop = rl; self.lock.unlock() }
             CFRunLoopAddSource(rl, source, .commonModes)
-            CGEvent.tapEnable(tap: created, enable: true)
+            CGEvent.tapEnable(tap: created, enable: self?.acceptsInput == true)
             ready.signal()
             CFRunLoopRun()
             // The run loop has exited, so no more callbacks for this tap.
@@ -245,6 +256,7 @@ public final class InputMonitor {
     /// Returns whether input is observable. Does nothing if no tap was created.
     @discardableResult
     public func reviveIfDisabled() -> Bool {
+        guard acceptsInput else { return false }
         guard let tap = currentTap() else { return mode != .unavailable }
         if tapControl.isEnabled(tap) { return true }
         if recoverDisabled(tap) { return true }
@@ -260,13 +272,14 @@ public final class InputMonitor {
     /// and two recoveries at once count twice at most. Returns whether the tap is enabled afterward; false for a tap that is no longer current.
     func recoverDisabled(_ tap: CFMachPort) -> Bool {
         lock.lock()
-        guard self.tap === tap else { lock.unlock(); return false }
+        guard self.tap === tap, acceptsInput else { lock.unlock(); return false }
         if tapControl.isEnabled(tap) { lock.unlock(); return true }
         _count += 1
         _leftMouseDown = tapControl.leftButtonDown()
         leftDragInProgress = false
         _completedDragRelease = nil
         lock.unlock()
+        guard acceptsInput else { return false }
         tapControl.enable(tap)
         return tapControl.isEnabled(tap)
     }
@@ -287,6 +300,7 @@ public final class InputMonitor {
     /// Input during the unobserved gap is unknown: count it as input, match the left button to its current state, and drop any drag in progress.
     /// The button is sampled under the recording lock, so a release recorded after the sample is never overwritten by it.
     func noteObservationGap(sampling leftButtonDown: () -> Bool) {
+        guard acceptsInput else { return }
         lock.lock()
         _count += 1
         _leftMouseDown = leftButtonDown()

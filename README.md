@@ -30,6 +30,10 @@ On macOS 27.0–27.2, after step 1, turn on LazySpace in **Device Control and Da
 
 Return to LazySpace. If prompted, click **Restart LazySpace**. If the guide reports a configuration error, correct the file in Settings and return to the guide. Click **Start Automatic Arrangement** to tile windows in the current Space. Per-app access alone cannot start arrangement.
 
+**Updating from 0.7.0?**
+
+Keep your configuration file as it is. Click **Start Automatic Arrangement** the first time you open LazySpace after updating. Manual moves now always switch to the destination Space, even if the old setting was off.
+
 LazySpace needs macOS 27 or later and Apple Silicon. To build it yourself, see [Build from source](docs/guide.md#build-from-source).
 
 ## What it does while you work

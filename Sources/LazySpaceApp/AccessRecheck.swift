@@ -42,7 +42,7 @@ struct AccessRecheck {
     // Only the operations queue touches scheduling and retry state.
     private var running = false
     private var next: TimeInterval = 0
-    private var retrying = false
+    private(set) var retrying = false
 
     mutating func begin(now: TimeInterval, urgent: Bool, observing: Bool = true) -> Bool {
         if urgent { next = 0 }
@@ -53,19 +53,11 @@ struct AccessRecheck {
         return true
     }
 
-    mutating func finish(_ answer: AXTrust.Scope?) -> AXTrust.Scope? {
+    mutating func finish(_ answer: AXTrust.Scope?) {
         running = false
-        if let answer {
-            retrying = false
-            return answer
-        }
-        // A failed launch is not a denial. Retry once on the next tick, then fail closed.
-        if retrying {
-            retrying = false
-            return AXTrust.Scope.none
-        }
-        retrying = true
-        next = 0
-        return nil
+        // Retry the first failed launch immediately. Further failures keep the
+        // gate suspended and use the normal interval to avoid a busy loop.
+        if answer == nil && !retrying { next = 0 }
+        retrying = answer == nil
     }
 }

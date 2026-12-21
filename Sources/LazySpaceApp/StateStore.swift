@@ -6,6 +6,8 @@ import Operations
 /// Saved state. Layout intent is kept apart from observations and results.
 struct PersistedState: Codable {
     var paused: Bool = false
+    /// Only while paused, for capped windows whose margins cannot be inferred after a display change.
+    var pausedWidths: [String: [WindowID: PausedWidth]]?
     /// Layout intent per Space, saved only from completed operations.
     /// The exception is mouse edits (dragging a divider, dropping a window): the user's intent is settled then, so it is saved before arranging,
     /// and the next correction does not revert to the old layout even if arranging stops.
@@ -26,6 +28,30 @@ struct PersistedState: Codable {
     var pausedSpaces: Set<String> = []
     /// Dialog region per Space (`place-dialogs-beside`), committed only by completed operations like layout intent.
     var dialogRegions: [String: DialogRegion]? = nil
+}
+
+struct PausedWidth: Codable {
+    let left, right, slotX, slotWidth: CGFloat
+
+    static func capture(frames: [WindowID: CGRect], slots: [WindowID: CGRect]) -> [WindowID: PausedWidth]? {
+        var capped: [WindowID: PausedWidth] = [:]
+        for (id, slot) in slots {
+            if let frame = frames[id] { capped[id] = PausedWidth(frame: frame, slot: slot) }
+        }
+        return capped.isEmpty ? nil : capped
+    }
+
+    init(frame: CGRect, slot: CGRect) {
+        left = frame.minX
+        right = frame.maxX
+        slotX = slot.minX
+        slotWidth = slot.width
+    }
+
+    func allocation(for frame: CGRect, tolerance: CGFloat) -> CGRect? {
+        guard abs(frame.minX - left) <= tolerance, abs(frame.maxX - right) <= tolerance else { return nil }
+        return CGRect(x: slotX, y: frame.minY, width: slotWidth, height: frame.height)
+    }
 }
 
 /// The layout right before floating removed the window. Restoring returns it into this tree instead of appending.

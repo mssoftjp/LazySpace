@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys = Hotkeys(bindings: HotkeyBinding.from(coordinator.config, mode: coordinator.mode)) { [weak self] action, source, pressedAt in
             self?.perform(action, source: source, pressedAt: pressedAt)
         }
-        if !coordinator.setupPending { _ = hotkeys?.register() }
+        if coordinator.system.axTrusted { _ = hotkeys?.register() }
         syncCommandKeys()
         coordinator.system.input.onFlagsChanged = { [weak self] flags, count in self?.scheduleCheatsheet(flags, inputCount: count) }
         focusBorder.apply(coordinator.config.focusBorder)
@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Switches to the current mode's shortcuts and shows the mode name in the status item.
     private func reregisterHotkeys() {
         guard let hotkeys, !recordingShortcut else { return }
-        guard !coordinator.setupPending else {
+        guard coordinator.system.axTrusted else {
             hotkeys.unregister()
             syncCommandKeys()
             hideCheatsheet()

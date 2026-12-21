@@ -791,10 +791,21 @@ final class PlacementTests: XCTestCase {
 }
 
 final class WindowMoveSettingsTests: XCTestCase {
+    func testPublishedFollowSettingIsIgnoredOnlyForTopLevelBooleans() throws {
+        for value in ["false", "true"] {
+            XCTAssertEqual(try Config.load(toml: "follow-moved-window = \(value)"), Config())
+        }
+        for text in ["follow-moved-window = 1", "follow-moved-window = \"false\"",
+                     "[gaps]\nfollow-moved-window = false", "follow-moved-window = true\nmisspelled = true"] {
+            XCTAssertThrowsError(try Config.load(toml: text), text)
+        }
+    }
+
     func testMovesAlwaysFollowAndHaveNoSetting() throws {
         XCTAssertEqual(try Config.load(toml: Config.template), Config())
         XCTAssertTrue(Config.template.contains("Move the focused window to Desktop 1 and switch to it"))
-        XCTAssertThrowsError(try Config.load(toml: "follow-moved-window = false"))
+        XCTAssertFalse(Config.template.contains("follow-moved-window"))
+        XCTAssertFalse(Config().render().contains("follow-moved-window"))
         XCTAssertEqual(ShortcutSection.spaces.detail, "Moves the window and switches to that Space.")
         XCTAssertEqual(ShortcutSection.stepwise.detail, "")
         let commands = Config.commandNames.map { ($0, $0) }

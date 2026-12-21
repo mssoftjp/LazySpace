@@ -22,7 +22,7 @@ public final class MacWindowSystem: WindowSystem {
     private var listedPIDs: Set<pid_t> = []
     private var unlistedFailures: [pid_t: Int] = [:]
     private let spaces = SpaceObserver()
-    public let input = InputMonitor()
+    public let input: InputMonitor
     private let readTimeout: TimeInterval
     // Only for comparison checks in development builds. Release always changes and restores the attribute temporarily.
     private var suppressAXAnimations: Bool {
@@ -58,6 +58,7 @@ public final class MacWindowSystem: WindowSystem {
 
     public init(readTimeout: TimeInterval = 1.0, access: WindowAccess = WindowAccess(started: true)) {
         self.access = access
+        input = InputMonitor(access: access)
         self.readTimeout = readTimeout
     }
 

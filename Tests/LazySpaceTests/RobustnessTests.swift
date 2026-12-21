@@ -454,7 +454,7 @@ final class RobustnessTests: XCTestCase {
         }
     }
 
-    /// After a relaunch while paused there is no record of the placed spans; windows still where the saved layout puts them keep it.
+    /// A window left at its capped width keeps its split across a paused relaunch.
     func testWindowWidthLimitResumeAfterRelaunchKeepsTheSplit() throws {
         let a = WindowID(1), b = WindowID(2)
         let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
@@ -477,6 +477,48 @@ final class RobustnessTests: XCTestCase {
         drain(second)
         XCTAssertEqual(second.state.layouts["7"], saved)
         XCTAssertEqual(s.frames, placed, "Resume writes no geometry")
+    }
+
+    func testResumeAfterRelaunchSeparatesHeightAndWidthEditsOnCappedTiles() throws {
+        let a = WindowID(1), b = WindowID(2)
+        let layout = Layout(root: .split(.horizontal, children: [.leaf(a), .leaf(b)], ratios: [0.7, 0.3]))
+        let (first, system, root) = make(layouts: ["7": layout])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "limit-window-width = true".write(to: first.configURL, atomically: true, encoding: .utf8)
+        first.reloadConfig(source: "file")
+        system.area = CGRect(x: 0, y: 25, width: 5120, height: 1415)
+        _ = first.arrange(source: "test")
+        drain(first)
+        XCTAssertEqual(system.frames[a]?.width, 2830)
+        first.pause()
+        drain(first)
+        let placed = system.frames
+        let store = StateStore(root: root)
+        func resumeAfterRestart(withRecord: Bool = true) throws -> [Double] {
+            var state = first.state
+            if !withRecord { state.pausedWidths = nil }
+            store.save(state)
+            let next = Coordinator(system: system, store: store, configURL: first.configURL, takeCensus: system.census, takeOverview: { nil })
+            next.reloadConfig(source: "file")
+            let before = system.frames
+            XCTAssertNil(next.resume())
+            drain(next)
+            XCTAssertNil(store.load().pausedWidths)
+            XCTAssertEqual(system.frames, before)
+            return try XCTUnwrap(next.state.layouts["7"]?.gridRows?.rowRatios.first)
+        }
+        for inset in [0, 80] {
+            system.area = CGRect(x: inset, y: 25, width: 5120 - inset, height: 1415)
+            for id in [a, b] {
+                system.frames = placed
+                system.frames[id]?.size.height -= 100
+                XCTAssertEqual(try resumeAfterRestart(), [0.7, 0.3], "left inset: \(inset)")
+                if inset == 0 { XCTAssertEqual(try resumeAfterRestart(withRecord: false), [0.7, 0.3]) }
+            }
+        }
+        system.frames[a] = CGRect(x: 0, y: 25, width: 2560, height: 1415)
+        system.frames[b] = CGRect(x: 2560, y: 25, width: 2560, height: 1415)
+        XCTAssertEqual(try resumeAfterRestart(), [0.5, 0.5])
     }
 
     func testWindowWidthLimitDoesNotTriggerAnotherSoloFill() throws {

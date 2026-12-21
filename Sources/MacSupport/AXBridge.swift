@@ -45,6 +45,7 @@ public final class WindowAccess {
     private var started: Bool
     private let localScope: () -> AXTrust.Scope
     private var restriction: AXTrust.Scope?
+    private var suspended = false
 
     public init(started: Bool, scope: @escaping () -> AXTrust.Scope = AXTrust.scope) {
         self.started = started
@@ -55,8 +56,22 @@ public final class WindowAccess {
     /// Removing the restriction never restores the user's Start decision.
     public func restrictToVerifiedScope(_ verified: AXTrust.Scope) {
         lock.lock(); defer { lock.unlock() }
+        suspended = false
         restriction = verified == .all ? nil : verified
         if restriction != nil { started = false }
+    }
+
+    /// No answer from the verifier. Block use without discarding an explicit Start.
+    public func suspendForVerification() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard started, !suspended else { return false }
+        suspended = true
+        return true
+    }
+
+    public var awaitingVerification: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return suspended
     }
 
     public var needsVerification: Bool {
@@ -73,17 +88,25 @@ public final class WindowAccess {
 
     public var allowed: Bool {
         lock.lock(); defer { lock.unlock() }
-        return started && restriction == nil && localScope() == .all
+        return started && !suspended && restriction == nil && localScope() == .all
+    }
+
+    /// The event tap must see a verification failure immediately without querying AX for every event.
+    var acceptsInput: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return started && !suspended && restriction == nil
     }
 
     public func start() -> Bool {
         lock.lock(); defer { lock.unlock() }
+        guard !suspended else { return false }
         started = restriction == nil && localScope() == .all
         return started
     }
 
     public func stop() {
         lock.lock(); defer { lock.unlock() }
+        suspended = false
         started = false
     }
 }

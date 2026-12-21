@@ -170,6 +170,31 @@ final class InputTapRecoveryTests: XCTestCase {
         return (monitor, tap, { countWhenEnabled })
     }
 
+    func testAccessGateBlocksEventsAndRecoveryBeforeTapCleanup() {
+        for suspended in [true, false] {
+            let access = WindowAccess(started: true, scope: { .all })
+            let monitor = MacWindowSystem(access: access).input
+            monitor.installForTesting(port(), mode: .mouseAndKeyboard)
+            monitor.tapControl.isEnabled = { _ in false }
+            monitor.tapControl.enable = { _ in XCTFail("Re-enabled while blocked") }
+            monitor.tapControl.disable = { _ in }
+            monitor.tapControl.leftButtonDown = { XCTFail("Sampled while blocked"); return false }
+            let event = CGEvent(source: nil)!
+            monitor.handleTapEvent(.keyDown, event: event)
+            XCTAssertEqual(monitor.count, 1)
+            if suspended { XCTAssertTrue(access.suspendForVerification()) }
+            else { access.restrictToVerifiedScope(.limited) }
+            monitor.onLeftMouseUp = { XCTFail("Unexpected release") }
+            monitor.handleTapEvent(.leftMouseUp, event: event)
+            monitor.handleTapEvent(.tapDisabledByTimeout, event: event)
+            XCTAssertFalse(monitor.reviveIfDisabled())
+            XCTAssertEqual(monitor.count, 1)
+            access.restrictToVerifiedScope(.all)
+            monitor.handleTapEvent(.keyDown, event: event)
+            XCTAssertEqual(monitor.count, suspended ? 2 : 1)
+        }
+    }
+
     func testTheDisableNoticeCountsTheGapBeforeEnabling() {
         let (monitor, _, countWhenEnabled) = disabledMonitor()
         pressLeft(monitor)

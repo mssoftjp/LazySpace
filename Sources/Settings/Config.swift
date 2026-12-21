@@ -280,7 +280,14 @@ public struct Config: Equatable, Codable {
         var problems: [String] = []
         func boolProblem(_ key: String) -> String { L(.configBoolProblem(key)) }
         let known: Set<String> = ["gap", "gaps", "preferred-minimum", "unknown-floor", "quiet-interval", "per-app-timeout", "rule", "keys", "mode", "start-at-login", "exec-on-space-change", "exec-on-mode-change", "exec-on-window-sent", "new-window-placement", "focus-after-close", "accordion-padding", "focus-border", "notifications", "language", "show-shortcut-guide", "limit-window-width", "max-columns", "place-dialogs-beside"]
-        for k in table.keys where !known.contains(k) { problems.append(L(.configUnknownSetting(k))) }
+        for k in table.keys where !known.contains(k) {
+            // The 0.7.0 template wrote this Boolean even when the user never changed a setting.
+            if k == "follow-moved-window" {
+                if !(table[k] is Bool) { problems.append(boolProblem(k)) }
+                continue
+            }
+            problems.append(L(.configUnknownSetting(k)))
+        }
 
         func number(_ key: String, _ range: ClosedRange<Double>) -> Double? {
             guard let v = table[key] else { return nil }

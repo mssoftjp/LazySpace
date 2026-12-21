@@ -1059,6 +1059,7 @@ final class Coordinator {
     func discardLayouts(sessionKey key: String?) {
         if let key, state.sessionKey == key { return }
         let had = state.layouts.count
+        state.pausedWidths = nil
         state.layouts.removeAll(); state.floating.removeAll(); state.zoomed.removeAll(); state.sizeFacts.removeAll(); state.floatHomes.removeAll(); state.dialogRegions = nil
         displayRefitPending.removeAll()
         knowledge.forgetAll()
@@ -1130,7 +1131,7 @@ final class Coordinator {
         lock.unlock()
         let trusted = system.axTrusted
         if trusted { everTrusted = true }
-        if !trusted, everTrusted { return (.accessibility, notify) }
+        if !trusted, everTrusted, access?.awaitingVerification != true { return (.accessibility, notify) }
         if broken { return (.configuration, notify) }
         guard trusted else { return (nil, notify) }
         return (gateCause(unapplied: unapplied, listening: listening).map(AttentionReason.automaticArrangement), notify)
@@ -3549,6 +3550,12 @@ final class Coordinator {
         autoStartArmed.removeAll()
         autoStartDeclined.removeAll()
         lastRefusal = nil
+        if !state.paused {
+            let widths = lastPlacements.compactMapValues {
+                PausedWidth.capture(frames: $0.frames, slots: $0.widthAllocations)
+            }
+            state.pausedWidths = widths.isEmpty ? nil : widths
+        }
         state.paused = true
         store.save(state)
         lock.unlock()
@@ -3577,6 +3584,7 @@ final class Coordinator {
         lock.lock()
         let prior = state.layouts[key]
         let placement = lastPlacements[key]
+        var pausedWidths = state.pausedWidths?[key]
         lock.unlock()
         var adopted = prior
         // The frames adopted and the tree they are shown as: the last plan from now on, which a drag is measured from.
@@ -3613,10 +3621,19 @@ final class Coordinator {
             let frames = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.frame) })
             // Where the windows were placed: the record, or after a relaunch, where the saved layout puts them before any closure.
             var placed = placement?.frames
+            var widthAllocations = placement?.widthAllocations ?? [:]
             if placed == nil, case .fits(let plan) = Planner.fit(prior, in: snap.workArea, constraints: knowledge.constraints(for: prior.windowIDs, spaceID: sid, workArea: snap.workArea),
                                                                  options: limits.options, maximums: knowledge.maximums(for: prior.windowIDs, workArea: snap.workArea),
                                                                  focused: system.focusedWindowID()) {
                 placed = plan.rects
+                pausedWidths = pausedWidths ?? PausedWidth.capture(frames: plan.rects, slots: plan.limitedAllocations)
+            }
+            // The new work area may yield different margins or no fit at all.
+            if placement == nil, let pausedWidths {
+                for (id, width) in pausedWidths {
+                    guard let frame = frames[id] else { continue }
+                    widthAllocations[id] = width.allocation(for: frame, tolerance: self.limits.tolerance)
+                }
             }
             // Windows nobody moved while paused keep the saved proportions. Their frames show a closed neighbor's gap, a fold on a display
             // that has since grown, or margins of the width setting, never a change of intent.
@@ -3624,7 +3641,7 @@ final class Coordinator {
                 placed?[id].map { frames[id]?.matches($0, tolerance: self.limits.tolerance) == true } ?? false
             }
             // Tiles narrowed by the width setting count with the span they were placed in, not one refit after closures or a work area change.
-            let allocations = Plan.restoringWidths(placement?.widthAllocations ?? [:], in: frames)
+            let allocations = Plan.restoringWidths(widthAllocations, in: frames)
             adopted = layout.root == nil ? nil : unmoved ? layout
                 : layout.packing(rects: allocations, shape: shownShape(of: layout, spaceKey: key), limits: limits, tolerance: self.limits.tolerance)
             // Where the windows sit as the adopted layout's tiles, those frames are the last plan from now on. A window resized while paused
@@ -3652,6 +3669,7 @@ final class Coordinator {
         // The adopted layout is where the windows are: a pending display or launch fit of this Space is done.
         displayRefitPending.remove(key)
         displayRefitFailures[key] = nil
+        state.pausedWidths = nil
         state.paused = false
         control.paused = false
         lastRefusal = nil
@@ -3663,10 +3681,10 @@ final class Coordinator {
     }
 
     var fullAccessGranted: Bool { access.map { $0.scope() == .all } ?? system.axTrusted }
-    var setupPending: Bool { access != nil && !system.axTrusted }
+    var setupPending: Bool { access != nil && !system.axTrusted && access?.awaitingVerification != true }
 
     var setupStep: AccessStep {
-        guard let access else { return .complete }
+        guard let access, !access.awaitingVerification else { return .complete }
         let scope = access.scope()
         let started = access.allowed
         if !started && configError != nil { return .configuration }
@@ -3696,13 +3714,24 @@ final class Coordinator {
     /// Recheck even while paused. A fresh positive result can only remove a restriction.
     private func verifyAccessIfDue(urgent: Bool, observing: Bool) {
         guard let readFreshAccess, let access, access.needsVerification,
-              accessRecheck.begin(now: ProcessInfo.processInfo.systemUptime, urgent: urgent, observing: observing) else { return }
+              accessRecheck.begin(now: ProcessInfo.processInfo.systemUptime, urgent: urgent,
+                                  observing: observing || access.awaitingVerification) else { return }
         let operations = queue
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        let retrying = accessRecheck.retrying
+        DispatchQueue.global(qos: .utility).async { [weak self, control] in
             let answer = readFreshAccess()
+            // The serial queue may still be moving a window. Close the gate before
+            // enqueueing cleanup so the next write and delayed activations are blocked.
+            if let answer, answer != .all {
+                access.restrictToVerifiedScope(answer)
+                control.invalidate()
+            } else if answer == nil, retrying, access.suspendForVerification() {
+                control.invalidate()
+            }
             operations.async { [weak self] in
-                guard let self, let scope = self.accessRecheck.finish(answer) else { return }
-                access.restrictToVerifiedScope(scope)
+                guard let self else { return }
+                self.accessRecheck.finish(answer)
+                if answer == .all { access.restrictToVerifiedScope(.all) }
                 self.observeTrust()
             }
         }

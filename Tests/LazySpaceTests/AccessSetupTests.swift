@@ -93,6 +93,102 @@ final class AccessSetupTests: XCTestCase {
         XCTAssertNil(store.load().arrangementStarted)
     }
 
+    func testFreshDenialStopsAnOperationBeforeItsQueueDrains() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StateStore(root: root)
+        var state = PersistedState()
+        state.arrangementStarted = true
+        store.save(state)
+        let access = WindowAccess(started: false, scope: { .all })
+        let system = MacWindowSystem(access: access)
+        let busy = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        let coordinator = Coordinator(system: system, store: store, readFreshAccess: {
+            guard busy.wait(timeout: .now() + 3) == .success else { return nil }
+            return AXTrust.Scope.limited
+        })
+        let generation = coordinator.control.cancellationGeneration
+        let stopped = expectation(description: "Revoked before operation completed")
+        let cleanedUp = expectation(description: "Permission change published")
+        coordinator.onTrustChange = { trusted in
+            XCTAssertFalse(trusted)
+            cleanedUp.fulfill()
+        }
+        coordinator.checkTrust()
+        coordinator.operationsQueue.async {
+            busy.signal()
+            let deadline = DispatchTime.now() + 2
+            while coordinator.control.cancellationGeneration == generation && DispatchTime.now() < deadline {
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+            XCTAssertFalse(system.axTrusted)
+            XCTAssertNotEqual(coordinator.control.cancellationGeneration, generation)
+            stopped.fulfill()
+            _ = resume.wait(timeout: .now() + 3)
+        }
+        wait(for: [stopped], timeout: 4)
+        resume.signal()
+        wait(for: [cleanedUp], timeout: 3)
+        XCTAssertNil(store.load().arrangementStarted)
+    }
+
+    func testFailedChecksSuspendWithoutForgettingStartOrPause() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StateStore(root: root)
+        var state = PersistedState()
+        state.arrangementStarted = true
+        state.paused = true
+        store.save(state)
+        let access = WindowAccess(started: false, scope: { .all })
+        let system = MacWindowSystem(access: access)
+        var answers: [AXTrust.Scope?] = [nil, nil, .all]
+        let coordinator = Coordinator(system: system, store: store, readFreshAccess: {
+            guard !answers.isEmpty else { XCTFail("Unexpected verification"); return nil }
+            return answers.removeFirst()
+        })
+        let suspended = expectation(description: "Two inconclusive checks stop observation")
+        coordinator.onTrustChange = { trusted in
+            XCTAssertFalse(trusted)
+            suspended.fulfill()
+        }
+        coordinator.checkTrust()
+        wait(for: [suspended], timeout: 3)
+        XCTAssertFalse(system.axTrusted)
+        XCTAssertTrue(access.awaitingVerification)
+        XCTAssertFalse(coordinator.setupPending)
+        XCTAssertEqual(coordinator.setupStep, .complete)
+        XCTAssertEqual(store.load().arrangementStarted, true)
+        XCTAssertFalse(access.start(), "A stale local answer cannot bypass suspension")
+        let recovered = expectation(description: "Fresh full access restores the prior state")
+        coordinator.onTrustChange = { trusted in
+            XCTAssertTrue(trusted)
+            recovered.fulfill()
+        }
+        coordinator.checkTrust()
+        wait(for: [recovered], timeout: 3)
+        XCTAssertTrue(system.axTrusted)
+        XCTAssertFalse(access.awaitingVerification)
+        XCTAssertTrue(coordinator.control.paused)
+        XCTAssertTrue(store.load().paused)
+        XCTAssertEqual(store.load().arrangementStarted, true)
+    }
+
+    func testRevocationWhileSuspendedStillRequiresExplicitStart() {
+        for denied in [AXTrust.Scope.none, .limited] {
+            let access = WindowAccess(started: true, scope: { .all })
+            XCTAssertTrue(access.suspendForVerification())
+            XCTAssertFalse(access.allowed)
+            access.restrictToVerifiedScope(denied)
+            XCTAssertFalse(access.awaitingVerification)
+            XCTAssertFalse(access.start())
+            access.restrictToVerifiedScope(.all)
+            XCTAssertFalse(access.allowed)
+            XCTAssertTrue(access.start())
+        }
+    }
+
     func testIndependentAnswerCannotOverrideLocalDenial() {
         var scope = AXTrust.Scope.limited
         let access = WindowAccess(started: false, scope: { scope })
@@ -107,21 +203,25 @@ final class AccessSetupTests: XCTestCase {
         var check = AccessRecheck()
         XCTAssertTrue(check.begin(now: 0, urgent: false))
         XCTAssertFalse(check.begin(now: 1, urgent: true))
-        XCTAssertEqual(check.finish(.all), .all)
+        check.finish(.all)
         XCTAssertTrue(check.begin(now: 1, urgent: false), "recheck a notification received while running")
-        XCTAssertEqual(check.finish(.all), .all)
+        check.finish(.all)
         XCTAssertFalse(check.begin(now: 10, urgent: false))
         XCTAssertTrue(check.begin(now: 11, urgent: false))
-        XCTAssertNil(check.finish(nil), "retry a failed launch")
+        check.finish(nil)
+        XCTAssertTrue(check.retrying)
         XCTAssertTrue(check.begin(now: 12, urgent: false))
-        XCTAssertEqual(check.finish(nil), AXTrust.Scope.none, "do not keep monitoring indefinitely")
-        XCTAssertTrue(check.begin(now: 13, urgent: true))
-        XCTAssertEqual(check.finish(.limited), .limited)
-        XCTAssertFalse(check.begin(now: 30, urgent: false, observing: false))
-        XCTAssertTrue(check.begin(now: 31, urgent: true, observing: false))
-        XCTAssertFalse(check.begin(now: 32, urgent: true, observing: false))
-        XCTAssertEqual(check.finish(.limited), .limited)
-        XCTAssertTrue(check.begin(now: 32, urgent: false, observing: false))
+        check.finish(nil)
+        XCTAssertTrue(check.retrying)
+        XCTAssertFalse(check.begin(now: 13, urgent: false))
+        XCTAssertTrue(check.begin(now: 22, urgent: false))
+        check.finish(.limited)
+        XCTAssertFalse(check.retrying)
+        XCTAssertFalse(check.begin(now: 33, urgent: false, observing: false))
+        XCTAssertTrue(check.begin(now: 34, urgent: true, observing: false))
+        XCTAssertFalse(check.begin(now: 35, urgent: true, observing: false))
+        check.finish(.limited)
+        XCTAssertTrue(check.begin(now: 35, urgent: false, observing: false))
     }
 
     func testInvalidLaunchConfigurationIsResolvedBeforeRequestingAccess() throws {
@@ -129,7 +229,7 @@ final class AccessSetupTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("config.toml")
-        let invalid = "follow-moved-window = false"
+        let invalid = "follow-moved-window = false\nunknown-setting = true"
         try invalid.write(to: file, atomically: true, encoding: .utf8)
         let system = MacWindowSystem(access: WindowAccess(started: false, scope: { .none }))
         let store = StateStore(root: root)
@@ -140,7 +240,7 @@ final class AccessSetupTests: XCTestCase {
         XCTAssertFalse(coordinator.completeSetup())
         XCTAssertNil(store.load().arrangementStarted)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), invalid)
-        try "gap = 4".write(to: file, atomically: true, encoding: .utf8)
+        try "follow-moved-window = false\ngap = 4".write(to: file, atomically: true, encoding: .utf8)
         coordinator.reloadConfig(source: "file")
         XCTAssertNil(coordinator.configError)
         XCTAssertEqual(coordinator.setupStep, .access)

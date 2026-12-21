@@ -51,6 +51,8 @@ With **Choose Apps**, macOS may prompt for each app, so LazySpace keeps observat
 
 If you remove access, LazySpace stops observing input and arranging windows when it detects the change. On macOS 27.3 or later, LazySpace also checks every 10 seconds while running with access, including while paused. To stop observation immediately, quit LazySpace. After restoring access, start arrangement again in the setup window.
 
+If two checks in a row return no answer, LazySpace temporarily stops observing input and arranging windows. Once it confirms that access is still valid, it restores the previous state, including any pause.
+
 ### After granting access
 
 Confirm the first start after updating, too. Subsequent launches skip setup while access remains valid. Existing pauses and per-Space settings are preserved.
@@ -75,7 +77,7 @@ If a Space should be left alone, uncheck **Automatically Arrange This Space** in
 | **Automatically Arrange This Space** | Turns automatic arrangement on or off for the current Space |
 | **Arrange Now** | Arranges the current Space now and starts tiling it (`⌥⇧A`). It does not change the automatic setting above |
 | **Add One Waiting Window** | Adds a window that could not join automatically. Shown only when one is waiting |
-| **Pause LazySpace** | Stops all arrangement until you resume. Resuming does not move windows by itself. If no window was moved or resized while paused, the windows keep their proportions, even if a window closed or the display changed |
+| **Pause LazySpace** | Stops all arrangement until you resume. Resuming does not move windows by itself. If no window was moved or resized while paused, the windows keep their proportions, even if a window closed or the display changed. With the width limit on, changing only a window’s height preserves the horizontal split even if you restart LazySpace and the work area changes |
 | **Check Windows…** | Lists the windows in this Space, whether each one is eligible for tiling, and why not. Selecting a row briefly outlines that window. Right-clicking a row offers **Don't Arrange This App**, which adds the same rule as Settings › Apps, and, on a window that is **Waiting to Join**, **Add This Window Now** |
 | **Settings…** | Opens Settings (`⌘,`) |
 
@@ -169,7 +171,7 @@ LazySpace sends no notifications unless you turn them on. Check **Notify when La
 
 ## Updates
 
-If your configuration file contains `follow-moved-window`, remove that line before updating. Manual moves always switch to the destination.
+You can leave `follow-moved-window` in your configuration file when updating from 0.7.0. LazySpace ignores both `true` and `false`. Manual moves always switch to the destination Space.
 
 LazySpace checks GitHub for a new version once a day. When one is available, nothing pops up: Settings › **About** shows it with **Update…**, and the menu bar menu shows **Update LazySpace to 0.5.1…** (with the new version). Either opens an alert where you install it, choose **Remind Me Later**, or skip that version. Installing quits LazySpace and reopens the new version; nothing installs on its own. **Check for Updates…** in About checks right away, and also shows a version you skipped. To stop the daily check, uncheck **Automatically check for updates** in About; **Check for Updates…** still works.
 

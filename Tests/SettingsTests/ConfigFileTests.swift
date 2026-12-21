@@ -46,6 +46,24 @@ final class ConfigFileTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "gap = 4\n")
     }
 
+    func testUpdatingFrom070PreservesExistingSettingsAndComments() throws {
+        let url = directory.appendingPathComponent("config.toml")
+        let file = ConfigFile(url: url)
+        let text = "gap = 4\nfollow-moved-window = false  # old default\n[keys]\nmove-to-space-1 = \"alt-shift-1\"\n"
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        file.ensureExists()
+        guard case .loaded(_, let baseline) = file.read() else { return XCTFail("Could not load 0.7.0 settings") }
+        XCTAssertEqual(baseline.gap, 4)
+        XCTAssertEqual(file.save(baseline, baseline: baseline), .unchanged)
+        XCTAssertEqual(try Data(contentsOf: url), Data(text.utf8))
+        var draft = baseline
+        draft.gap = 8
+        XCTAssertEqual(file.save(draft, baseline: baseline), .written)
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertEqual(saved, text.replacingOccurrences(of: "gap = 4", with: "gap = 8"))
+        XCTAssertEqual(try Config.load(toml: saved), draft)
+    }
+
     func testEnsureExistsDoesNotReplaceADanglingConfigurationLink() throws {
         let url = directory.appendingPathComponent("config.toml")
         let destination = "missing/config.toml"
