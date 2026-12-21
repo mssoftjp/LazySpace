@@ -105,26 +105,31 @@ public final class PassThroughFilter {
 
 public enum PassThroughTapState: Equatable { case idle, starting, ready, failed }
 
-/// The pass-through tap. One per SpaceControl (`SpaceControl.passThroughTap`, works without `direct`), created on first use and kept for good.
+/// The pass-through tap. One per SpaceControl (`SpaceControl.passThroughTap`, works without `direct`), created on demand while access is granted.
 public protocol PassThroughTap: AnyObject {
     var filter: PassThroughFilter { get }
     var state: PassThroughTapState { get }
     /// Starts creating it (only from `idle` or `failed`; safe to call repeatedly). `state` becomes `ready` when done.
     func start()
+    func stop()
     /// Whether the tap is enabled (not disabled by WindowServer).
     var isEnabled: Bool { get }
 }
 
-/// An active annotated-session tap (`.defaultTap`). Creation, run loop registration, and enabling all happen on a dedicated thread
-/// before `ready` is published (like InputMonitor, callbacks run on that thread's run loop). Never stopped afterward.
-/// When the system disables it, it is re-enabled (to keep swallowing) and the attempt in progress is marked damaged.
+/// Each start owns a dedicated thread. A stopped thread cannot publish or re-enable
+/// a tap, even if a new operation has already started a replacement.
 public final class SystemPassThroughTap: PassThroughTap {
     public let filter = PassThroughFilter()
     private let lock = NSLock()
+    private let permitted: () -> Bool
     private var current: PassThroughTapState = .idle
+    private var worker: Thread?
     private var port: CFMachPort?
+    private var loop: CFRunLoop?
 
-    public init() {}
+    public init(permitted: @escaping () -> Bool = AXTrust.isTrusted) {
+        self.permitted = permitted
+    }
 
     public var state: PassThroughTapState { lock.lock(); defer { lock.unlock() }; return current }
 
@@ -134,45 +139,81 @@ public final class SystemPassThroughTap: PassThroughTap {
         return CGEvent.tapIsEnabled(tap: port)
     }
 
-    private func set(_ state: PassThroughTapState, port newPort: CFMachPort? = nil) {
-        lock.lock(); current = state; if let newPort { port = newPort }; lock.unlock()
-    }
-
-    private var currentPort: CFMachPort? { lock.lock(); defer { lock.unlock() }; return port }
-
     public func start() {
         lock.lock()
         guard current == .idle || current == .failed else { lock.unlock(); return }
-        current = .starting
-        lock.unlock()
-        let thread = Thread { [self] in
-            // The callback gets self. The tap is never stopped, so on success it is never released.
-            let info = Unmanaged.passRetained(self).toOpaque()
-            let mask = [CGEventType.keyDown, .keyUp, .flagsChanged].reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
-            guard let created = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                                  eventsOfInterest: mask, callback: { _, type, event, info in
-                guard let info else { return Unmanaged.passUnretained(event) }
-                let owner = Unmanaged<SystemPassThroughTap>.fromOpaque(info).takeUnretainedValue()
-                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                    owner.filter.noteTapDisabled()
-                    if let port = owner.currentPort { CGEvent.tapEnable(tap: port, enable: true) }
-                    return Unmanaged.passUnretained(event)
-                }
-                let swallow = owner.filter.intercept(type: type, userData: event.getIntegerValueField(.eventSourceUserData),
-                                                     keyCode: event.getIntegerValueField(.keyboardEventKeycode))
-                return swallow ? nil : Unmanaged.passUnretained(event)
-            }, userInfo: info) else {
-                Unmanaged<SystemPassThroughTap>.fromOpaque(info).release()
-                self.set(.failed)
-                return
-            }
-            let source = CFMachPortCreateRunLoopSource(nil, created, 0)
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-            CGEvent.tapEnable(tap: created, enable: true)
-            self.set(.ready, port: created)
-            CFRunLoopRun()
-        }
+        let thread = Thread { [self] in run() }
         thread.name = "LazySpace.PassThroughTap"
+        current = .starting
+        worker = thread
+        lock.unlock()
         thread.start()
+    }
+
+    public func stop() {
+        lock.lock()
+        let oldPort = port
+        let oldLoop = loop
+        worker = nil
+        current = .idle
+        port = nil
+        loop = nil
+        filter.noteTapDisabled()
+        lock.unlock()
+        if let oldPort { CFMachPortInvalidate(oldPort) }
+        if let oldLoop { CFRunLoopStop(oldLoop) }
+    }
+
+    private func run() {
+        defer {
+            lock.lock()
+            if worker === Thread.current {
+                worker = nil
+                port = nil
+                loop = nil
+                current = .failed
+            }
+            lock.unlock()
+        }
+        guard permitted() else { return }
+        lock.lock()
+        let active = worker === Thread.current
+        lock.unlock()
+        guard active else { return }
+        let mask = [CGEventType.keyDown, .keyUp, .flagsChanged].reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
+        // The thread retains self until its callback source has been invalidated.
+        guard let created = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                              eventsOfInterest: mask, callback: { _, type, event, info in
+            guard let info else { return Unmanaged.passUnretained(event) }
+            let owner = Unmanaged<SystemPassThroughTap>.fromOpaque(info).takeUnretainedValue()
+            return owner.intercept(type, event) ? nil : Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
+        defer { CFMachPortInvalidate(created) }
+        guard permitted(), let source = CFMachPortCreateRunLoopSource(nil, created, 0) else { return }
+        let runLoop = CFRunLoopGetCurrent()
+        lock.lock()
+        guard worker === Thread.current else { lock.unlock(); return }
+        CFRunLoopAddSource(runLoop, source, .commonModes)
+        CGEvent.tapEnable(tap: created, enable: true)
+        loop = runLoop
+        port = created
+        current = .ready
+        lock.unlock()
+        CFRunLoopRun()
+    }
+
+    private func intercept(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        let disabled = type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
+        let canRestore = disabled && permitted()
+        lock.lock(); defer { lock.unlock() }
+        guard worker === Thread.current, let port else { return false }
+        if disabled {
+            filter.noteTapDisabled()
+            if canRestore { CGEvent.tapEnable(tap: port, enable: true) }
+            return false
+        }
+        let tag = event.getIntegerValueField(.eventSourceUserData)
+        guard filter.owns(tag) else { return false }
+        return filter.intercept(type: type, userData: tag, keyCode: event.getIntegerValueField(.keyboardEventKeycode))
     }
 }

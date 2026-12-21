@@ -23,6 +23,7 @@ private final class CountingTap: PassThroughTap {
     var starts = 0
     var creations = 0
     var isEnabled: Bool { state == .ready }
+    func stop() { state = .idle }
     func start() {
         starts += 1
         guard state == .idle || state == .failed else { return }
@@ -331,6 +332,8 @@ final class CompletionBookkeepingTests: XCTestCase {
         let result = try XCTUnwrap(coordinator.lastResult)
         XCTAssertEqual(result.outcome, .partial, result.message)
         XCTAssertTrue(result.message.contains("permission or mouse and keyboard input observation became unavailable"), "says what stopped it: \(result.message)")
+        XCTAssertTrue(hooks.isEmpty, "lost access before follow completed")
+        XCTAssertEqual(coordinator.testingSpaceBookkeeping().hookSpace, 7)
         XCTAssertNil(coordinator.testingSpaceBookkeeping().expected, "no arrival expectation")
         XCTAssertEqual(system.space, 8)
     }
@@ -357,6 +360,14 @@ final class CompletionBookkeepingTests: XCTestCase {
     /// A `space N` queued behind a non-Space operation (arranging) is refused when dequeued because the user moved to another Space:
     /// the visible Space is recorded before publishing the refusal (so a tickless `space back` returns to the previous Space).
     func testAQueuedSwitchRefusedBehindANonSpaceOperationRecordsTheVisibleSpace() throws {
+        try checkQueuedRefusal(revoked: false)
+    }
+
+    func testQueuedSwitchDoesNotRecordArrivalAfterRevocation() throws {
+        try checkQueuedRefusal(revoked: true)
+    }
+
+    private func checkQueuedRefusal(revoked: Bool) throws {
         make()
         let gate = DispatchSemaphore(value: 0)
         var blocked = false
@@ -368,6 +379,7 @@ final class CompletionBookkeepingTests: XCTestCase {
         }
         guard case .started = coordinator.arrange(source: "test") else { gate.signal(); return XCTFail("arrange not started") }
         guard case .started(let ticket) = coordinator.edit(.space(.index(3)), source: "hotkey") else { gate.signal(); return XCTFail("space not queued") }
+        system.trusted = !revoked
         system.space = 8 // the user goes to Space 8 during arranging
         gate.signal()
         drain(); drain()
@@ -375,6 +387,11 @@ final class CompletionBookkeepingTests: XCTestCase {
         let refusal = try XCTUnwrap(coordinator.lastResult)
         XCTAssertEqual(refusal.id, ticket, refusal.message)
         XCTAssertEqual(refusal.kind, "queued")
+        if revoked {
+            XCTAssertTrue(hooks.isEmpty)
+            XCTAssertEqual(coordinator.testingSpaceBookkeeping().hookSpace, 7)
+            return
+        }
         XCTAssertEqual(hooks, ["7→8"], "recorded before the refusal was published")
         XCTAssertEqual(coordinator.testingSpaceBookkeeping().previous, 7)
         let dests = switches()
@@ -423,9 +440,15 @@ final class CompletionBookkeepingTests: XCTestCase {
         run(.space(.index(2)))
         XCTAssertEqual(coordinator.lastResult?.timeline.map(\.event), ["accepted", "queued", "prepared", "mainKeyPosted", "published"])
         XCTAssertEqual(coordinator.lastResult?.timeline[3].step, 1)
+        let gate = DispatchSemaphore(value: 0)
+        coordinator.operationsQueue.async { gate.wait() }
+        guard case .started = coordinator.edit(.space(.index(3)), source: "test") else { gate.signal(); return XCTFail("not accepted") }
         system.trusted = false
-        _ = coordinator.edit(.space(.index(3)), source: "test")
+        system.space = 8
+        gate.signal()
         drain()
+        XCTAssertTrue(hooks.isEmpty)
+        XCTAssertEqual(coordinator.lastResult?.stopReason, .permissionLost)
         XCTAssertEqual(coordinator.lastResult?.timeline.map(\.event), ["accepted", "queued", "published"])
     }
 
@@ -502,8 +525,59 @@ final class CompletionBookkeepingTests: XCTestCase {
 
     // MARK: - Prestarting the tap
 
-    /// Creation starts when a Space operation is accepted (before its body), only once however often called, and again on the next operation after a failure.
-    func testThePassThroughTapIsPrestartedOnAcceptanceAndRetriedAfterFailure() {
+    func testSpaceRefusesBeforePreparingKeysOrRecordingArrivalWithoutAccess() {
+        make()
+        let tap = CountingTap()
+        coordinator.passThroughTapOverride = tap
+        let switched = switches()
+        system.trusted = false
+        system.space = 8
+        let result = coordinator.agentEdit(.space(.index(3)), windowID: nil, expectedSpaceID: nil)
+        drain()
+        XCTAssertEqual(tap.starts, 0)
+        XCTAssertEqual(switched(), [])
+        XCTAssertEqual(hooks, [])
+        XCTAssertEqual(coordinator.testingSpaceBookkeeping().hookSpace, 7)
+        guard case .refused(_, .permissionLost) = result else { return XCTFail("Expected a permission refusal") }
+    }
+
+    func testRevocationStopsSpaceTapAndRestoringAccessDoesNotPrestartIt() {
+        make()
+        let tap = CountingTap()
+        coordinator.passThroughTapOverride = tap
+        _ = switches()
+        run(.space(.index(2)))
+        XCTAssertEqual(tap.state, .ready)
+        system.trusted = false
+        coordinator.operationsQueue.sync { coordinator.tick() }
+        XCTAssertEqual(tap.state, .idle)
+        system.space = 7
+        system.trusted = true
+        coordinator.operationsQueue.sync { coordinator.tick() }
+        XCTAssertEqual(hooks, ["7→8"], "no hook for a change while unauthorized")
+        XCTAssertEqual(tap.state, .idle)
+        run(.space(.index(3)))
+        XCTAssertEqual(tap.creations, 2)
+    }
+
+    func testTargetPermissionLossIsDistinctFromMissingWindow() {
+        make()
+        func check(_ code: ResultCode, line: UInt = #line) {
+            let result = coordinator.agentEdit(nil, windowID: WindowID(99), expectedSpaceID: 7)
+            guard case .refused(_, let actual) = result else { return XCTFail("Expected refusal", line: line) }
+            XCTAssertEqual(actual, code, line: line)
+        }
+        system.trusted = false
+        check(.permissionLost)
+        system.trusted = true
+        system.deniedIDs = [99]
+        check(.permissionLost)
+        system.deniedIDs = [100]
+        check(.targetNotFound)
+    }
+
+    /// Creation starts after authorization and before switching, only once however often called, and again on the next operation after a failure.
+    func testThePassThroughTapStartsAfterAuthorizationAndRetriesAfterFailure() {
         make()
         let tap = CountingTap()
         tap.failOnStart = true
@@ -511,7 +585,7 @@ final class CompletionBookkeepingTests: XCTestCase {
         var startsSeenByTheSwitch: [Int] = []
         _ = switches { _ in startsSeenByTheSwitch.append(tap.starts) }
         run(.space(.index(2)))
-        XCTAssertEqual(startsSeenByTheSwitch, [1], "started before the operation body")
+        XCTAssertEqual(startsSeenByTheSwitch, [1], "started before switching")
         XCTAssertEqual(tap.state, .failed)
         tap.failOnStart = false
         run(.space(.index(3)))

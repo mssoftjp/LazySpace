@@ -3,7 +3,7 @@ import Copy
 import MacSupport
 
 enum AccessStep: CaseIterable {
-    case access, limited, restart, input, start, complete
+    case configuration, access, limited, restart, input, start, complete
 
     static func resolve(scope: AXTrust.Scope, fullAtLaunch: Bool, listening: Bool, started: Bool) -> Self {
         switch scope {
@@ -58,6 +58,10 @@ final class AccessSetupController: NSWindowController, NSWindowDelegate {
         var rows: [String] = []
         var note: String?
         switch next {
+        case .configuration:
+            heading = SettingsCopy.configBannerMessage
+            explanation = L(.accessSetupRepair)
+            title = L(.windowListOpenSettings)
         case .access:
             heading = L(.accessSetupWelcome)
             if AccessPane.supportsAppSelection {
@@ -79,7 +83,7 @@ final class AccessSetupController: NSWindowController, NSWindowDelegate {
             title = L(.accessSetupRestart)
         case .input:
             heading = L(.accessSetupInput)
-            explanation = L(.accessSetupInputHelp(MacItem.inputMonitoring))
+            explanation = L(.accessSetupInputSteps(MacItem.inputMonitoring))
             title = L(.windowListOpenAppSettings(MacItem.inputMonitoring))
         case .start:
             heading = L(.accessSetupReady)

@@ -140,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let settings = self?.settings, settings.window?.isVisible == true { settings.refresh() }
         }
         coordinator.onConfigStatus = { [weak self] error in
+            self?.setup?.refresh()
             guard let settings = self?.settings, settings.window?.isVisible == true else { return }
             settings.applyConfigStatus(error, isError: self?.coordinator.configError != nil)
         }
@@ -603,6 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showAccessSetup() {
         guard coordinator.setupStep != .complete else { return }
+        coordinator.checkTrust()
         if setup == nil {
             setup = AccessSetupController(step: { [coordinator] in coordinator.setupStep }, action: { [weak self] step in
                 self?.performSetup(step)
@@ -636,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if open.terminationStatus == 0 { NSApp.terminate(nil) }
                 else { NSSound.beep() }
             } catch { NSApp.presentError(error) }
+        case .configuration: showSettings(pane: .advanced)
         case .input: AXTrust.openInputMonitoringSettings()
         case .start:
             if coordinator.completeSetup() { setup?.close() }

@@ -359,7 +359,7 @@ public final class SpaceControl {
     /// nil uses stepping only.
     public var direct: DirectPath?
     /// The pass-through tap (an active annotated-session tap), used for every hotkey post (Desktop N and left/right) and working without `direct`.
-    /// Created on first use and kept for good. nil means no tap, and no hotkeys are sent (`noTap`).
+    /// Created on first use and stopped when access is lost. nil means no tap, and no hotkeys are sent (`noTap`).
     public let passThroughTap: PassThroughTap?
 
     /// Always returns the switching paths (raise / activate). Only moving windows (`move`) depends on SkyLight's bridged operation and is nil without it.
@@ -443,7 +443,7 @@ public final class SpaceControl {
     private let ownPID: pid_t
     private let source: CGEventSource?
 
-    public convenience init?(input: InputMonitor) {
+    public convenience init?(input: InputMonitor, permitted: @escaping () -> Bool = AXTrust.isTrusted) {
         guard let spaces = SpaceObserver() else { return nil }
         // Start reading the copy of the front app on the creating (main) thread; notifications update it, and the operations queue reads it under a lock.
         _ = FrontmostApplication.shared
@@ -452,7 +452,7 @@ public final class SpaceControl {
                   postingAvailable: { CGPreflightPostEventAccess() },
                   hotkey: { PrivateSymbols.symbolicHotKey($0) },
                   commandConflicts: { code, flags in input.matchesCommand(keyCode: Int64(code), flags: flags) },
-                  passThroughTap: SystemPassThroughTap())
+                  passThroughTap: SystemPassThroughTap(permitted: permitted))
     }
 
     /// Tests replace observation, clock, event posting, and hotkey reads, and issue no real input.
@@ -783,6 +783,7 @@ public final class SpaceControl {
     /// Waits up to 1 s for the pass-through tap to be ready (created and enabled on a dedicated thread the first time), checking the gates and source Space meanwhile.
     private func readyTap(source: UInt64, gates: Gates) -> TapReadiness {
         guard let tap = passThroughTap else { return .unavailable }
+        guard gates.canContinue() else { return .interrupted }
         tap.start()
         let deadline = now().addingTimeInterval(1.0)
         while tap.state != .ready {

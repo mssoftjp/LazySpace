@@ -692,6 +692,8 @@ final class Coordinator {
     private let access: WindowAccess?
     private let fullAtLaunch: Bool
     private var lastScope: AXTrust.Scope?
+    private var accessRecheck = AccessRecheck()
+    private let readFreshAccess: (() -> AXTrust.Scope?)?
     /// Focus border position (CGWindowList bounds, top-left origin); nil means not drawn. Called on the main thread only when it changes.
     var onFocusFrame: ((CGRect?) -> Void)?
     /// The front window whose automatic start was tried on this arrival and the windows it tried to arrange; not retried while the same pair remains.
@@ -762,16 +764,21 @@ final class Coordinator {
     }
 
     private convenience init() {
-        self.init(system: MacWindowSystem(access: WindowAccess(started: false)), store: StateStore(), startServices: true)
+        let recheck: (() -> AXTrust.Scope?)?
+        if #available(macOS 27.3, *) { recheck = AccessRecheck.read } else { recheck = nil }
+        self.init(system: MacWindowSystem(access: WindowAccess(started: false)), store: StateStore(),
+                  startServices: true, readFreshAccess: recheck)
     }
 
     /// Tests replace the OS write path and storage and start neither input observation, configuration, nor the automatic loop.
     init(system: CoordinatorWindowSystem, store: StateStore, startServices: Bool = false, configURL: URL? = nil,
+         readFreshAccess: (() -> AXTrust.Scope?)? = nil,
          knowledge: ConstraintKnowledge = ConstraintKnowledge(),
          takeCensus: @escaping (UInt64?) -> Census = { WindowCensus.take(spaceID: $0) },
          takeOverview: @escaping () -> SpaceOverview? = { SpaceOverview.take() },
          takeInventory: @escaping () -> AppWindowInventory? = { AppWindowInventory.take() }) {
         self.system = system
+        self.readFreshAccess = readFreshAccess
         state = store.load()
         let access = (system as? MacWindowSystem)?.access
         self.access = access
@@ -805,7 +812,7 @@ final class Coordinator {
             return
         }
         if lastTrusted { _ = system.input.start() }
-        spaceControl = SpaceControl(input: system.input)
+        spaceControl = SpaceControl(input: system.input, permitted: { system.axTrusted })
         // Direct-path activation uses AX elements obtained while the window was visible (the same path as `focus`).
         // The result of raise's queued activation (the requested pid, or none) is passed on because SpaceControl waits for it when jumping to an intermediate Space.
         spaceControl?.direct = SpaceControl.systemDirectPath(raise: { [weak self] wid, isCurrent, report in
@@ -912,7 +919,7 @@ final class Coordinator {
         }
     }
 
-    /// Updates only the Settings banner, delivered on the main thread.
+    /// Updates Settings and any open setup guide on the main thread.
     private func publishConfigStatus() {
         lock.lock(); let error = configError; lock.unlock()
         DispatchQueue.main.async { [weak self] in self?.onConfigStatus?(error) }
@@ -2128,7 +2135,11 @@ final class Coordinator {
         if let windowID {
             guard expectedSpaceID != nil else { return .refused("A window target requires --expect-space-id.", code: .usage) }
             let snapshot = system.snapshot(limitingTo: [windowID])
-            guard snapshot.trusted, let window = snapshot.windows.first(where: { $0.id == windowID && $0.membership == .current }),
+            guard snapshot.trusted else { return .refused(L(.cliSetupRequired), code: .permissionLost) }
+            if snapshot.accessUnavailableWindowIDs?.contains(windowID.raw) == true {
+                return .refused(AccessPane.supportsAppSelection ? AccessPane.appAccessHelp : L(.coordinatorNotRunBecauseThePermission(AccessPane.name())), code: .permissionLost)
+            }
+            guard let window = snapshot.windows.first(where: { $0.id == windowID && $0.membership == .current }),
                   expectedPID == nil || expectedPID == window.pid else { return .refused("The target window or its process could not be confirmed in this Space.", code: .targetNotFound) }
             authorization.expectedWindow = window
             if let reason = authorization.stopReason(system: system, control: control, snapshot: snapshot) {
@@ -2641,10 +2652,11 @@ final class Coordinator {
         if let override = spaceSwitcherOverride { switcher = override }
         else if let sc = spaceControl { switcher = { sc.switchTo(spaceID: $0, plan: $1, shouldContinue: $2) } }
         else { return .refused(L(.coordinatorSpaceDetectionIsUnavailable), code: .spaceUnavailable) }
-        prestartPassThroughTap()
+        guard system.axTrusted else { return .refused(L(.cliSetupRequired), code: .permissionLost) }
         let landing = SpaceLanding(dest: dest)
         return runSimple(kind: "space", progress: L(.coordinatorSwitchingSpaces), source: source, allowPaused: true, authorization: authorization,
                          timeline: timeline, finalize: { [self] in finishSpaceBookkeeping(landing) }) { [self] authorization in
+            prestartPassThroughTap()
             let overview = takeOverview()
             let spaces = switchCandidateSpaces(to: dest)
             // With rearranging on, the order changes with every switch, so the route via an intermediate Space would change; no jump plus stepping. Not when unknown either.
@@ -2656,7 +2668,7 @@ final class Coordinator {
             timeline?.mark("prepared")
             // Whether the destination at acceptance (uuid) is still the same Space, so swapped Spaces never send it elsewhere.
             guard destinationStillValid(resolved) else { return OperationResult.note(kind: "space", spaceID: dest, message: Self.destinationChanged, ok: false) }
-            switch switcher(dest, plan, { authorization.interruptionReason(system: self.system, control: self.control) == nil }) {
+            switch switcher(dest, plan, { self.system.axTrusted && authorization.interruptionReason(system: self.system, control: self.control) == nil }) {
             case .success(let result):
                 // Record the arrival (hooks, arrival). `finishSpaceBookkeeping` settles the visible Space and back target right before publishing.
                 noteSpaceTransition(to: dest)
@@ -2873,12 +2885,13 @@ final class Coordinator {
             }
         }
         else { return .refused(L(.coordinatorSpaceDetectionIsUnavailable), code: .spaceUnavailable) }
-        prestartPassThroughTap()
+        guard system.axTrusted else { return .refused(L(.cliSetupRequired), code: .permissionLost) }
         let landing = SpaceLanding(dest: dest)
         let sameTarget = { [self] in menuTarget.map { self.menuWindowTarget() == $0 } ?? (frontWindowForEdit() == target) }
         return runSimple(kind: "move-to-space", progress: L(.coordinatorMovingTheWindowToAnother), source: source, target: target,
                          requireFocus: menuTarget == nil, authorization: authorization,
                          timeline: timeline, finalize: { [self] in finishSpaceBookkeeping(landing) }) { [self] authorization in
+            prestartPassThroughTap()
             guard case .frame(let frame) = system.readFrame(target), sameTarget(),
                   system.currentSpaceID() == authorization.spaceID,
                   authorization.interruptionReason(system: system, control: control) == nil else {
@@ -3312,8 +3325,8 @@ final class Coordinator {
             }
             var result = resultCandidate
             result.id = id
-            // The record right before publishing (after the body's AX work, and also when refused before the body).
-            finalize?()
+            // A permission refusal must not record an arrival or launch a Space-change hook.
+            if let finalize, result.stopReason != .permissionLost, system.axTrusted { finalize() }
             // Even on failure, keep the timeline so far on the result (also returned by the receipt-ID lookup).
             if let timeline { timeline.mark("published"); result.timeline = timeline.events }
             lock.lock()
@@ -3501,6 +3514,7 @@ final class Coordinator {
     deinit {
         // The handler retains itself, so the timer stays unless cancelled.
         autoTimer?.cancel()
+        spaceControl?.passThroughTap?.stop()
         // Main owns observer registration; stop on main wherever the last reference drops.
         if let wake { DispatchQueue.main.async { wake.stop() } }
     }
@@ -3648,12 +3662,14 @@ final class Coordinator {
         return nil
     }
 
+    var fullAccessGranted: Bool { access.map { $0.scope() == .all } ?? system.axTrusted }
     var setupPending: Bool { access != nil && !system.axTrusted }
 
     var setupStep: AccessStep {
         guard let access else { return .complete }
         let scope = access.scope()
         let started = access.allowed
+        if !started && configError != nil { return .configuration }
         return AccessStep.resolve(scope: scope, fullAtLaunch: fullAtLaunch,
                                   listening: scope == .all && !started && system.listenAccessGranted, started: started)
     }
@@ -3662,7 +3678,7 @@ final class Coordinator {
     func completeSetup() -> Bool {
         guard setupStep == .start, let access else { return false }
         lock.lock()
-        guard access.start() else { lock.unlock(); return false }
+        guard configError == nil, access.start() else { lock.unlock(); return false }
         state.arrangementStarted = true
         store.save(state)
         lock.unlock()
@@ -3674,11 +3690,26 @@ final class Coordinator {
 
     /// Called from the system permission notification; checks without waiting for the next tick.
     func checkTrust() {
-        queue.async { self.observeTrust() }
+        queue.async { self.observeTrust(urgent: true) }
     }
 
-    /// Reports permission changes to the UI. Revoked: stop input observation; restored: recreate it.
-    private func observeTrust() {
+    /// Recheck even while paused. A fresh positive result can only remove a restriction.
+    private func verifyAccessIfDue(urgent: Bool, observing: Bool) {
+        guard let readFreshAccess, let access, access.needsVerification,
+              accessRecheck.begin(now: ProcessInfo.processInfo.systemUptime, urgent: urgent, observing: observing) else { return }
+        let operations = queue
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let answer = readFreshAccess()
+            operations.async { [weak self] in
+                guard let self, let scope = self.accessRecheck.finish(answer) else { return }
+                access.restrictToVerifiedScope(scope)
+                self.observeTrust()
+            }
+        }
+    }
+
+    /// Reports permission changes to the UI. Revoked: stop input observation; restored: wait for Start.
+    private func observeTrust(urgent: Bool = false) {
         let scope = access?.scope()
         let changed = scope != lastScope
         lastScope = scope
@@ -3692,7 +3723,14 @@ final class Coordinator {
             lock.unlock()
         }
         let trusted = system.axTrusted
-        if trusted { everTrusted = true }
+        verifyAccessIfDue(urgent: urgent, observing: trusted)
+        if trusted {
+            everTrusted = true
+        } else {
+            // Do not replay transitions made without access when the user starts again.
+            hookSpaceID = nil
+            if let tap = passThroughTapOverride ?? spaceControl?.passThroughTap, tap.state != .idle { tap.stop() }
+        }
         guard trusted != lastTrusted else {
             if changed { DispatchQueue.main.async { self.onTrustChange?(trusted) } }
             return
@@ -3911,7 +3949,7 @@ final class Coordinator {
         if let origin = landing.origin, sid == landing.dest { lock.lock(); previousSpaceID = origin; lock.unlock() }
     }
 
-    /// When the first Space operation is accepted, starts creating the pass-through tap ahead of time (asynchronous, safe to call repeatedly; recreated on the next operation after a failure).
+    /// Once the Space operation passes authorization, starts creating the pass-through tap ahead of time (asynchronous, safe to call repeatedly; recreated on the next operation after a failure).
     /// SpaceControl still checks "ready and enabled" before sending, as before.
     private func prestartPassThroughTap() {
         (passThroughTapOverride ?? spaceControl?.passThroughTap)?.start()
@@ -3927,6 +3965,8 @@ final class Coordinator {
 
     /// Records the visible Space (Space-change hook, `space back` target, arrival). Called on the operations queue by the tick and when `space N` completes.
     private func noteSpaceTransition(to sid: UInt64) {
+        // A queued refusal or a completed follow can arrive after access was lost.
+        if hookSpaceID != sid, !system.axTrusted { return }
         if let prev = hookSpaceID, prev != sid {
             // Dialog-region assessments belong to that Space.
             regionObservations.removeAll()

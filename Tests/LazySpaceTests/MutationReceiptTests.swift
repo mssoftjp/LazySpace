@@ -606,7 +606,7 @@ final class MutationReceiptTests: XCTestCase {
         XCTAssertEqual(codes["usage"], "usage")
         XCTAssertEqual(codes["space-mismatch"], "space-mismatch")
         XCTAssertEqual(codes["target-not-found"], "target-not-found")
-        XCTAssertEqual(codes["untrusted-target"], "target-not-found")
+        XCTAssertEqual(codes["untrusted-target"], "permission-lost")
         XCTAssertEqual(codes["input-changed"], "input-changed")
         XCTAssertEqual(codes["space-changed"], "space-changed")
         XCTAssertEqual(codes["cancelled"], "cancelled")

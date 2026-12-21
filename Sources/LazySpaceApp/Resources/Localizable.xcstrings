@@ -296,62 +296,62 @@
         }
       }
     },
-    "accessSetup.inputHelp" : {
+    "accessSetup.inputSteps" : {
       "comment" : "Arguments: 1 = `MacItem.inputMonitoring`.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktiviere LazySpace unter „%@“ und kehre hierher zurück. LazySpace erkennt Maus- und Tastaturaktivität, speichert aber keinen eingegebenen Text."
+            "value" : "Aktiviere LazySpace unter „%@“ und kehre hierher zurück. Fehlt der Eintrag, füge LazySpace mit „+“ hinzu. LazySpace erkennt Maus- und Tastaturaktivität, speichert aber keinen eingegebenen Text."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn on LazySpace in %@ and return here. LazySpace detects mouse and keyboard activity without recording what you type."
+            "value" : "Turn on LazySpace in %@ and return here. If LazySpace isn’t listed, click + to add it. LazySpace detects mouse and keyboard activity without recording what you type."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa LazySpace en “%@” y vuelve aquí. Se detecta la actividad del ratón y del teclado sin registrar lo que escribes."
+            "value" : "Activa LazySpace en “%@” y vuelve aquí. Si LazySpace no aparece, haz clic en + para añadirlo. Se detecta la actividad del ratón y del teclado sin registrar lo que escribes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activez LazySpace dans « %@ », puis revenez ici. LazySpace détecte l’activité de la souris et du clavier sans enregistrer le texte saisi."
+            "value" : "Activez LazySpace dans « %@ », puis revenez ici. Si LazySpace ne figure pas dans la liste, cliquez sur + pour l’ajouter. LazySpace détecte l’activité de la souris et du clavier sans enregistrer le texte saisi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」でLazySpaceをオンにして、ここに戻ります。マウスやキーボードの操作を検知します。入力した文字は記録しません。"
+            "value" : "「%@」でLazySpaceをオンにして、ここに戻ります。一覧にない場合は「＋」でLazySpaceを追加してからオンにします。マウスやキーボードの操作を検知します。入力した文字は記録しません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘%@’에서 LazySpace를 켜고 여기로 돌아오세요. 마우스와 키보드 동작을 감지하며 입력 내용은 기록하지 않습니다."
+            "value" : "‘%@’에서 LazySpace를 켜고 여기로 돌아오세요. 목록에 없으면 +를 눌러 LazySpace를 추가하세요. 마우스와 키보드 동작을 감지하며 입력 내용은 기록하지 않습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ative o LazySpace em “%@” e volte aqui. O LazySpace detecta atividade do mouse e teclado sem registrar o que você digita."
+            "value" : "Ative o LazySpace em “%@” e volte aqui. Se o LazySpace não estiver na lista, clique em + para adicioná-lo. O LazySpace detecta atividade do mouse e teclado sem registrar o que você digita."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在“%@”中打开LazySpace，然后返回这里。LazySpace会检测鼠标和键盘活动，不会记录输入的文字。"
+            "value" : "在“%@”中打开LazySpace，然后返回这里。如果列表中没有LazySpace，请点按“+”添加。LazySpace会检测鼠标和键盘活动，不会记录输入的文字。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在「%@」中開啟LazySpace，然後返回這裡。LazySpace會偵測滑鼠和鍵盤活動，不會記錄輸入的文字。"
+            "value" : "在「%@」中開啟LazySpace，然後返回這裡。如果列表中沒有LazySpace，請按一下「+」來加入。LazySpace會偵測滑鼠和鍵盤活動，不會記錄輸入的文字。"
           }
         }
       }
@@ -647,6 +647,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始自動排列？"
+          }
+        }
+      }
+    },
+    "accessSetup.repair" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne die Einstellungen und prüfe den Fehler. Korrigiere die Konfigurationsdatei, speichere sie und kehre hierher zurück."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings to see what needs fixing. Correct the configuration file, save it and return here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre los ajustes para ver el error. Corrige el archivo de configuración, guárdalo y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez les réglages pour consulter l’erreur. Corrigez le fichier de configuration, enregistrez-le et revenez ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定を開いてエラーの内容を確認します。設定ファイルを修正して保存し、ここに戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정을 열어 오류를 확인하세요. 구성 파일을 수정하고 저장한 다음 여기로 돌아오세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra os ajustes para ver o erro. Corrija o arquivo de configuração, salve e volte aqui."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开设置查看错误。修改并保存配置文件，然后返回这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開設定查看錯誤。修改並儲存設定檔，然後返回這裡。"
           }
         }
       }

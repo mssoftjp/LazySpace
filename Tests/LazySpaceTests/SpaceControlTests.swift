@@ -60,6 +60,7 @@ private final class StubPassThroughTap: PassThroughTap {
     init(now: @escaping () -> Date) { filter = PassThroughFilter(now: now) }
     var state: PassThroughTapState { current }
     var isEnabled: Bool { enabled && current == .ready }
+    func stop() { current = .idle }
     func start() {
         starts += 1
         guard current == .idle || current == .failed else { return }

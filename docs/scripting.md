@@ -205,7 +205,7 @@ The change was not started, and nothing was changed.
 | `input-changed` | The request was checked against the desktop when it arrived, and the user had pressed a key or used the mouse since. | Decide whether the change is still wanted, then use a new token. |
 | `space-changed` | As above, but the current Space had changed. | Read `status` and `list-windows` again. |
 | `targets-changed` | As above, but the target window no longer matched (it closed, left the Space, or belongs to another process or app). From the menu: the selected window changed. | Read `list-windows` again. |
-| `permission-lost` | As above, but Accessibility access was lost. | Tell the user. |
+| `permission-lost` | Setup is incomplete, Accessibility access was lost, or macOS denied access to the target window. | Ask the user to check access and finish setup before retrying. |
 | `app-unresponsive` | As above, but the window's app did not answer in time, or answered without its windows. | Try again later, or tell the user. |
 | `cancelled` | As above, but LazySpace had called pending work off (for example, a command replaced an automatic arrangement, or automatic arrangement was turned off for the Space). | Read the desktop again before deciding. |
 | `not-started` | This Space has no layout yet. | `arrange` creates one, if the user wants this Space arranged. |

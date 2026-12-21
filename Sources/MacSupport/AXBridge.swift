@@ -43,21 +43,42 @@ public enum AXTrust {
 public final class WindowAccess {
     private let lock = NSLock()
     private var started: Bool
-    public let scope: () -> AXTrust.Scope
+    private let localScope: () -> AXTrust.Scope
+    private var restriction: AXTrust.Scope?
 
     public init(started: Bool, scope: @escaping () -> AXTrust.Scope = AXTrust.scope) {
         self.started = started
-        self.scope = scope
+        self.localScope = scope
+    }
+
+    /// A fresh denial remains authoritative even when the local process still reports full access.
+    /// Removing the restriction never restores the user's Start decision.
+    public func restrictToVerifiedScope(_ verified: AXTrust.Scope) {
+        lock.lock(); defer { lock.unlock() }
+        restriction = verified == .all ? nil : verified
+        if restriction != nil { started = false }
+    }
+
+    public var needsVerification: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return started || restriction != nil
+    }
+
+    public func scope() -> AXTrust.Scope {
+        lock.lock(); defer { lock.unlock() }
+        let local = localScope()
+        if local == .none || restriction == AXTrust.Scope.none { return .none }
+        return restriction ?? local
     }
 
     public var allowed: Bool {
         lock.lock(); defer { lock.unlock() }
-        return started && scope() == .all
+        return started && restriction == nil && localScope() == .all
     }
 
     public func start() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        started = scope() == .all
+        started = restriction == nil && localScope() == .all
         return started
     }
 

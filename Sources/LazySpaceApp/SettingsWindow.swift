@@ -1656,7 +1656,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     private func renderAccess() {
-        let trusted = AXTrust.isTrusted()
+        let trusted = coordinator.fullAccessGranted
         accessButton.title = coordinator.setupPending ? L(.accessSetupGuide) : SettingsCopy.accessButton
         accessIcon.image = NSImage(
             systemSymbolName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",

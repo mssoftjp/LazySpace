@@ -1,6 +1,7 @@
 import AppKit
 import Copy
 import Foundation
+import MacSupport
 import Settings
 
 /// The app's entry point. `main.swift` in the LazySpace executable only calls `run()`, so the app's code is a library the tests can import.
@@ -11,6 +12,10 @@ public enum AppMain {
         var argv = Array(CommandLine.arguments.dropFirst())
         // The executable is LazySpace; called as lowercase lazyspace (the symlink), it acts as the CLI.
         let invokedAsCLI = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == "lazyspace"
+
+        if !invokedAsCLI && argv == [AccessRecheck.argument] {
+            exit(AccessRecheck.exitCode(for: AXTrust.scope()))
+        }
 
         if !invokedAsCLI && argv == ["--relaunch"] {
             argv = []

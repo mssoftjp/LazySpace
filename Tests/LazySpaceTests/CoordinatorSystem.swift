@@ -133,6 +133,7 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
     /// (a scoped observation only asks the owners of its windows).
     var unansweringPIDs: Set<Int32> = []
     /// Scoped observations could not read the full window list: no windows, and the list is reported unavailable.
+    var deniedIDs: [UInt32] = []
     var scopedListUnreadable = false
     func snapshot(limitingTo ids: Set<WindowID>?) -> Snapshot {
         snapshotScopes.append(ids)
@@ -142,6 +143,11 @@ final class CoordinatorSystem: CoordinatorWindowSystem {
             snap.windows.removeAll { !ids.contains($0.id) || hidden.contains($0.id) }
             let asked = Set(ids.compactMap { id in frames[id].map { _ in pids[id] ?? 1 } })
             snap.unobservedApps = unansweringPIDs.intersection(asked).sorted().map { "pid\($0)" }
+        }
+        if !deniedIDs.isEmpty {
+            snap.accessUnavailableApps = ["Denied"]
+            snap.accessUnavailableWindowIDs = deniedIDs
+            snap.windows.removeAll { deniedIDs.contains($0.id.raw) }
         }
         if scopedListUnreadable { snap.windows = []; snap.windowListAvailable = false }
         return snap

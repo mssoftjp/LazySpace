@@ -49,11 +49,13 @@ With **Choose Apps**, macOS may prompt for each app, so LazySpace keeps observat
 
 **On macOS 27.0–27.2**, after step 1, turn on LazySpace in **Device Control and Data Access**.
 
+If you remove access, LazySpace stops observing input and arranging windows when it detects the change. On macOS 27.3 or later, LazySpace also checks every 10 seconds while running with access, including while paused. To stop observation immediately, quit LazySpace. After restoring access, start arrangement again in the setup window.
+
 ### After granting access
 
 Confirm the first start after updating, too. Subsequent launches skip setup while access remains valid. Existing pauses and per-Space settings are preserved.
 
-Return to LazySpace. If prompted, click **Restart LazySpace**. If the guide asks for Input Monitoring, turn on LazySpace there. To reopen the guide, choose **Continue Setup…** in the menu bar.
+Return to LazySpace. If prompted, click **Restart LazySpace**. If the guide asks for Input Monitoring, turn on LazySpace there. If it is missing, use **+** to add LazySpace and turn it on. If the guide reports a configuration error, open Settings, correct the indicated line in the file, save it and return to the guide. To reopen the guide, choose **Continue Setup…** in the menu bar.
 
 1. Click **Start Automatic Arrangement**. Window positions and sizes in this Space can change. For a tour, choose Settings › **About** › **Show Introduction…**.
 2. Go to a Space and keep working. After you stay there for about a second without input, LazySpace tiles its windows. A single window fills the work area (the screen minus the menu bar and Dock).
