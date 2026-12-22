@@ -2,7 +2,7 @@
 
 Automatic window tiling for the Mac you already have.
 
-Open LazySpace and keep working. The windows in each Space line up on their own, and Spaces, Mission Control, and full screen stay exactly as they are. There is nothing new to learn and nothing to configure. LazySpace just takes window arrangement off your hands.
+Once you grant access and start LazySpace, just keep working. It automatically arranges your windows side by side in the Space you are using, while leaving Spaces, Mission Control, and full screen untouched. There are no new workflows to learn and no configuration files you have to edit—LazySpace quietly takes window arrangement off your hands.
 
 [日本語](README.ja.md) · [Guide](docs/guide.md) · [Releases](https://github.com/mssoftjp/LazySpace/releases)
 
@@ -10,57 +10,63 @@ Open LazySpace and keep working. The windows in each Space line up on their own,
 
 ## Why LazySpace
 
-LazySpace was inspired by AeroSpace. Once your windows are tiled, there is no going back to dragging and resizing them by hand, and AeroSpace does tiling very well. It also asks a fair amount in return: its own workspaces, a set of shortcuts to learn, and a way of working that can take some getting used to.
+Dragging and resizing overlapping windows by hand gets old fast. Once you get used to windows arranging themselves automatically, it is hard to go back.
 
-LazySpace keeps the good part and lowers the bar. It runs on top of the Spaces macOS already gives you, so Mission Control, full screen, and Split View keep working as they always have. Windows are tiled on their own, and you can keep using the mouse all day. The shortcuts are there whenever you want them.
+LazySpace was inspired by AeroSpace, which does automatic tiling remarkably well—but asks you to adopt its own workspaces, learn a set of shortcuts, and change how you work. LazySpace keeps the convenience of automatic tiling while lowering the barrier to entry. Because it runs directly on top of macOS's native Spaces, Mission Control, full screen, and Split View all continue to behave as you expect. Windows line up on their own, the mouse works for everyday use, and keyboard shortcuts are ready whenever you want them.
 
 ## Install
+
+Requires **macOS 27 or later** on **Apple Silicon**.
+
+- **Download the app:** Grab the DMG from [Releases](https://github.com/mssoftjp/LazySpace/releases) and drag `LazySpace.app` to Applications.
+- **Or install with Homebrew** (includes both `LazySpace.app` and the `lazyspace` command):
 
 ```bash
 brew install --cask mssoftjp/tap/lazyspace
 ```
 
-Or download the DMG from [Releases](https://github.com/mssoftjp/LazySpace/releases) and drag LazySpace.app to Applications.
+To build it yourself, see [Build from source](docs/guide.md#build-from-source).
 
-1. Open LazySpace and click **Open System Settings…** in the setup window.
-2. On macOS 27.3 or later, click **+** in **System & App Protection Override** and select LazySpace.app under **Recently Requested**. If a file picker opens, choose LazySpace.app from Applications.
-3. To arrange windows across all apps, choose **Override System Protections**. This gives LazySpace full control of your Mac and access to all your data.
-4. If you agree to all five items, **click OK to the right of each one.**
-5. Click **Allow System & App Protection Override** at the bottom left and authenticate on your Mac.
+### First-time setup
 
-On macOS 27.0–27.2, after step 1, turn on LazySpace in **Device Control and Data Access**.
+Open LazySpace and click **Open System Settings…** in the setup window.
 
-Return to LazySpace. If prompted, click **Restart LazySpace**. If the guide reports a configuration error, correct the file in Settings and return to the guide. Click **Start Automatic Arrangement** to tile windows in the current Space. Per-app access alone cannot start arrangement.
+**On macOS 27.3 or later:**
 
-**Updating from 0.7.0?**
+1. In **System & App Protection Override**, click **+** and select `LazySpace.app` under **Recently Requested** (or choose it from Applications if a file picker opens).
+2. Choose **Override System Protections**. macOS requires this broad permission so LazySpace can move and resize windows across all apps—per-app access (**Choose Apps**) cannot start arrangement. It technically grants full control of your Mac and access to your data; see [What it never does](#what-it-never-does) for what LazySpace actually touches and never collects.
+3. Review all five items. If you agree to each one, **click OK to the right of every item**.
+4. Click **Allow System & App Protection Override** at the bottom left and authenticate.
 
-Keep your configuration file as it is. Click **Start Automatic Arrangement** the first time you open LazySpace after updating. Manual moves now always switch to the destination Space, even if the old setting was off.
+**On macOS 27.0–27.2:**
 
-LazySpace needs macOS 27 or later and Apple Silicon. To build it yourself, see [Build from source](docs/guide.md#build-from-source).
+- Turn on LazySpace in **Device Control and Data Access**.
 
-## What it does while you work
+Return to LazySpace, follow any remaining prompts in the setup window (such as restarting LazySpace or turning it on in **Input Monitoring**), and click **Start Automatic Arrangement** to tile the windows in your current Space.
 
-**Windows are tiled on their own.** Work in a Space as usual, and the windows there are arranged to share the work area. A new window joins beside the one you were using. When you close a window, the others take over its place.
+## What it does
 
-**Keep wide windows easy to read.** In Settings › Arrangement, you can limit each tiled window to twice the screen height. You can also set a maximum number of windows per row. LazySpace then adds new windows at the end and rebuilds the rows in order. Windows that arrive together join from top to bottom, then left to right. Horizontal accordions keep their neighboring strips visible. Press `⌥Z` when you need the full width.
+**Automatic tiling as you work.** Work as you normally do, and LazySpace arranges the windows in your active Space to share the work area. By default, a new window joins beside the one you are using, and closing a window gives its room back to the rest.
 
-**Each Space has its own layout.** To leave a Space alone, uncheck **Automatically Arrange This Space** in the menu. To leave an app alone, add it in Settings › Apps.
+**Comfortable layouts on wide screens.** In **Settings › Arrangement**, you can limit tiled window widths to twice your display's height so windows stay easy to read on ultrawide monitors (while respecting each app's minimum width). You can also set a maximum number of windows per row so extra windows wrap into additional rows. Press `⌥Z` anytime to zoom a window to fill the work area.
 
-**Find Spaces by display.** The menu groups Spaces by display name. On macOS 27.3, you can switch to a Space on another display, but you can move windows only between Spaces on the same display.
+**Per-Space and per-app control.** Every Space keeps its own layout. To leave a Space unarranged, uncheck **Automatically Arrange This Space** in the menu bar. To exclude specific apps, add them in **Settings › Apps**.
+
+**Multi-display Spaces.** When you use multiple displays, the menu bar groups Spaces by display name so you can see what is where and switch to desktops on other displays. On macOS 27.3, moving windows is limited to Spaces on the same display.
 
 ## What it never does
 
-- It never creates workspaces of its own, and it never hides windows off screen.
-- It never changes how your Mac switches Spaces. It uses the macOS shortcut **Switch to Desktop N**, a window or app that is already on the destination, or the Mission Control shortcuts for moving one Space left or right. It reads those settings and does not write them.
-- It never saves window titles, and it never records what you type.
-- It never sends a notification unless you turn notifications on in Settings › General.
-- It never connects to the network, except to check GitHub for updates (once a day, unless you turn that off, or when you ask) and to download an update you choose to install.
+- **No virtual workspaces or hidden windows.** LazySpace never creates its own workspaces and never hides windows off screen.
+- **No changes to your macOS shortcuts.** It switches Spaces using your Mac's existing Mission Control and desktop shortcuts—reading those settings without ever modifying them.
+- **No saved window titles or logged keystrokes.** LazySpace reads window titles only to match your rules and never saves them to disk, and it detects input activity without recording what you type.
+- **No unrequested notifications.** It stays silent unless you turn notifications on in **Settings › General**.
+- **No unexpected network connections.** LazySpace itself connects to the network only to check GitHub for updates (once a day by default in release builds, which can be turned off, or when you check manually) and to download an update you choose to install.
 
-## Keyboard, mouse, or command line
+## Mouse, keyboard, or command line
 
-The mouse is enough for everyday use. Drag the edge between two windows to resize them, or drop a window onto another to swap their places. Within the same split, each window keeps its share of the width or height.
+While automatic arrangement is on, everyday use works with the mouse alone. Drag the border between two tiled windows to resize them, or drag a window's title bar onto another tiled window to swap their places.
 
-When you want more, the shortcuts are ready. Many of the defaults are the same as AeroSpace's, so your fingers may already know them. Hold ⌥, the modifier of the default shortcuts, for about a second to see the full list, and change them in Settings › Shortcuts.
+When you want to move faster, keyboard shortcuts are ready—many match AeroSpace's defaults (including Vim-style `H`/`J`/`K`/`L` navigation). With the default shortcuts, hold `⌥` for about a second to view the full list, and customize any binding in **Settings › Shortcuts**.
 
 | Keys | Action |
 |---|---|
@@ -69,26 +75,30 @@ When you want more, the shortcuts are ready. Many of the defaults are the same a
 | `⌥Z` | Zoom the window to fill the work area, or restore it |
 | `⌥F` | Take the window out of tiling, or put it back |
 | `⌥1` … `⌥9` | Switch to Desktop 1–9 |
-| `⌥⇧1` … `⌥⇧9` | Move the window to Desktop 1–9 and switch to that desktop |
-| `⌥⇥` | Go back to the previous Space |
+| `⌥⇧1` … `⌥⇧9` | Move the window to Desktop 1–9 and switch to it |
+| `⌥Tab` (`⌥⇥`) | Return to the previous Space |
 
-For numbers that do not change, turn off **Automatically rearrange Spaces based on most recent use** in System Settings › Desktop & Dock.
+To keep desktop numbers from shifting, turn off **Automatically rearrange Spaces based on most recent use** in **System Settings › Desktop & Dock**.
 
-Everything the shortcuts do is also a command:
+Everything the shortcuts do is also available from the command line:
 
 ```bash
 lazyspace focus left
 lazyspace space 2
 lazyspace move-to-space 3
-lazyspace list-windows      # which windows are tiled here, and why not
-lazyspace status            # what LazySpace is doing, and the latest result
+lazyspace list-windows      # show which windows are eligible for tiling here, and why others aren't
+lazyspace status            # show what LazySpace is doing and the latest result
 ```
 
-Add `--json` for structured results that scripts and AI agents can read. Each result says whether the operation finished or stopped partway, and why. See [Scripting and agents](docs/scripting.md).
+Add `--json` for structured output designed for scripts and AI agents, including operation outcomes and stop reasons. See [Scripting and agents](docs/scripting.md).
+
+## Updating from 0.7.0
+
+Keep your existing configuration file as is—`follow-moved-window` (`true` or `false`) is ignored if present, and manual moves now always switch to the destination Space. Click **Start Automatic Arrangement** the first time you open LazySpace after updating.
 
 ## Learn more
 
-The [guide](docs/guide.md) covers the menu bar, every shortcut, Settings, app rules and hooks in the configuration file, binding modes, updates, differences from AeroSpace, troubleshooting, and privacy.
+See the [Guide](docs/guide.md) for the menu bar, full shortcut reference, Settings, app rules and hooks, binding modes, updates, differences from AeroSpace, troubleshooting, and privacy.
 
 ## License
 
